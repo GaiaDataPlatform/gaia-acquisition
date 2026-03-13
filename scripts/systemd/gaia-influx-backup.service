@@ -1,0 +1,31 @@
+[Unit]
+Description=Gaia Acquisition — InfluxDB nightly backup
+Documentation=https://github.com/cnr-irbim/gaia-acquisition
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Adjust WorkingDirectory to where the script lives on the host
+WorkingDirectory=/opt/gaia/scripts
+ExecStart=/usr/bin/python3 /opt/gaia/scripts/influx_backup.py
+StandardOutput=append:/var/log/gaia_backup.log
+StandardError=append:/var/log/gaia_backup.log
+
+# --- Environment (override or move to /opt/gaia/scripts/.env) ---
+Environment=INFLUX_URL=http://localhost:8086
+Environment=INFLUX_ORG=gaia-blu
+Environment=INFLUX_BUCKETS=gaia_raw,gaia_live,gaia_summary
+Environment=BACKUP_DIR=/unity/backup/ingestor
+Environment=RETENTION_DAYS=90
+Environment=LOG_LEVEL=INFO
+# INFLUX_TOKEN must be set — use EnvironmentFile for secrets:
+EnvironmentFile=-/opt/gaia/scripts/.env.secrets
+
+# Safety
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/unity/backup /var/log
+
+[Install]
+WantedBy=multi-user.target

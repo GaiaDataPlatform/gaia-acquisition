@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+{% block title %}{{ t("summary.title") }} — Gaia Acquisition{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>📊 {{ t("summary.title") }}</h2>
+    <p class="text-muted">{{ t("summary.desc") }}</p>
+  </div>
+</div>
+
+{% if error %}
+<div class="alert alert-error" style="margin-bottom:1rem">{{ error }}</div>
+{% endif %}
+
+{% if not rules %}
+<div class="card">
+  <div class="empty-state">
+    <div style="font-size:2rem;margin-bottom:.5rem">📉</div>
+    <p><strong>{{ t("summary.no_rules") }}</strong></p>
+    <p class="text-muted" style="margin-top:.4rem">
+      {{ t("summary.no_rules_hint") }}
+      <a href="/admin/data-policy">Data Policy</a>.
+    </p>
+  </div>
+</div>
+{% else %}
+
+<form method="post" action="/summary-export/download" id="summary-form">
+  <div class="form-grid" style="align-items:start">
+
+    <!-- Colonna sinistra: selezione rule -->
+    <div>
+      <div class="card" style="padding:1.2rem">
+        <div class="section-title">{{ t("summary.select_rule") }}</div>
+        <div class="rule-list" id="rule-list">
+          {% for rule in rules %}
+          <label class="rule-card" id="rule-card-{{ rule.id }}">
+            <input type="radio" name="rule_id" value="{{ rule.id }}"
+                   data-name="{{ rule.name }}"
+                   data-measurement="{{ rule.dest_measurement }}"
+                   data-agg="{{ rule.agg_function }}"
+                   data-window="{{ rule.agg_window }}"
+                   data-src="{{ rule.source_measurement }}"
+                   data-fields="{{ rule.source_fields | join(', ') }}"
+                   data-desc="{{ rule.description or '' }}"
+                   onchange="showRuleInfo(this)"
+                   class="rule-radio"
+                   {% if loop.first %}checked{% endif %}>
+            <div class="rule-card-body">
+              <span class="rule-name">{{ rule.name }}</span>
+              <span class="rule-badges">
+                <span class="badge badge-neutral">{{ rule.agg_function }}</span>
+                <span class="badge badge-neutral">{{ rule.agg_window }}</span>
+              </span>
+              {% if rule.description %}
+              <span class="rule-desc text-muted">{{ rule.description }}</span>
+              {% endif %}
+            </div>
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Colonna destra: dettagli rule + periodo -->
+    <div>
+      <!-- Info rule selezionata -->
+      <div class="card" id="rule-info-card" style="padding:1.2rem;margin-bottom:1rem">
+        <div class="section-title">{{ t("summary.rule_info") }}</div>
+        <table class="info-table" id="rule-info-table">
+          <tr><td class="text-muted">{{ t("summary.measurement") }}</td><td id="ri-dest">—</td></tr>
+          <tr><td class="text-muted">{{ t("summary.source") }}</td><td id="ri-src">—</td></tr>
+          <tr><td class="text-muted">{{ t("summary.agg_function") }}</td><td id="ri-agg">—</td></tr>
+          <tr><td class="text-muted">{{ t("summary.agg_window") }}</td><td id="ri-win">—</td></tr>
+          <tr><td class="text-muted">{{ t("summary.fields") }}</td><td id="ri-fields" style="word-break:break-word">—</td></tr>
+          <tr id="ri-desc-row" style="display:none"><td class="text-muted">Note</td><td id="ri-desc"></td></tr>
+        </table>
+      </div>
+
+      <!-- Periodo + formato -->
+      <div class="card" style="padding:1.2rem">
+        <div class="section-title">{{ t("period.start") }} / {{ t("period.end") }}</div>
+        <div class="form-group">
+          <label for="ui-start">{{ t("period.start") }} <span class="req">*</span></label>
+          <input type="datetime-local" id="ui-start" required>
+          <small class="text-muted">{{ t("period.utc_note") }}</small>
+        </div>
+        <div class="form-group" style="margin-top:.75rem">
+          <label for="ui-end">{{ t("period.end") }} <span class="req">*</span></label>
+          <input type="datetime-local" id="ui-end" required>
+        </div>
+
+        <div class="quick-periods" style="margin:.75rem 0">
+          <span class="text-muted" style="font-size:.8rem;margin-right:.4rem">{{ t("period.quick") }}</span>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="setLast(1,'h')">1h</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="setLast(6,'h')">6h</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="setLast(24,'h')">24h</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="setLast(7,'d')">{{ t("period.last_7d") }}</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="setLast(30,'d')">{{ t("period.last_30d") }}</button>
+        </div>
+
+        <div class="form-group" style="margin-top:.75rem">
+          <label for="ui-fmt">{{ t("period.format") }}</label>
+          <select id="ui-fmt">
+            {% for val, lbl in formats %}
+            <option value="{{ val }}">{{ lbl }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <input type="hidden" id="h-start" name="start">
+        <input type="hidden" id="h-end"   name="end">
+        <input type="hidden" id="h-fmt"   name="fmt">
+
+        <div id="form-error" class="alert alert-error" style="display:none;margin-top:.75rem"></div>
+
+        <div class="form-actions" style="margin-top:1rem">
+          <a href="/" class="btn btn-ghost">{{ t("common.cancel") }}</a>
+          <button type="submit" class="btn btn-primary">{{ t("summary.download_btn") }}</button>
+        </div>
+      </div>
+    </div><!-- /col right -->
+  </div><!-- /form-grid -->
+</form>
+{% endif %}
+
+<style>
+.rule-list { display:flex; flex-direction:column; gap:.5rem; }
+.rule-card {
+  display:flex; align-items:flex-start; gap:.6rem;
+  padding:.65rem .8rem; border:1px solid var(--color-border,#e2e8f0);
+  border-radius:6px; cursor:pointer; transition:border-color .15s, background .15s;
+}
+.rule-card:hover { border-color: var(--color-primary,#3b82f6); background:#f0f7ff; }
+.rule-card:has(.rule-radio:checked) {
+  border-color: var(--color-primary,#3b82f6);
+  background: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(59,130,246,.15);
+}
+.rule-radio { margin-top:3px; flex-shrink:0; }
+.rule-card-body { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; }
+.rule-name { font-weight:600; font-size:.9rem; }
+.rule-badges { display:flex; gap:.3rem; }
+.rule-desc { width:100%; font-size:.8rem; color:var(--color-muted,#64748b); }
+.info-table { width:100%; border-collapse:collapse; font-size:.85rem; }
+.info-table td { padding:.3rem .4rem; vertical-align:top; }
+.info-table td:first-child { white-space:nowrap; width:110px; }
+</style>
+
+<script>
+function toDatetimeLocal(d){const p=n=>String(n).padStart(2,'0');return`${d.getUTCFullYear()}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())}T${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;}
+function toRFC3339(val){if(!val)return'';const b=val.length===16?val+':00':val.substring(0,19);return b+'Z';}
+function setLast(n,u){const now=new Date(),s=new Date(now);if(u==='h')s.setUTCHours(s.getUTCHours()-n);else s.setUTCDate(s.getUTCDate()-n);document.getElementById('ui-start').value=toDatetimeLocal(s);document.getElementById('ui-end').value=toDatetimeLocal(now);}
+setLast(24,'h');
+
+function showRuleInfo(radio) {
+  document.getElementById('ri-dest').textContent   = radio.dataset.measurement || '—';
+  document.getElementById('ri-src').textContent    = radio.dataset.src         || '—';
+  document.getElementById('ri-agg').textContent    = radio.dataset.agg         || '—';
+  document.getElementById('ri-win').textContent    = radio.dataset.window      || '—';
+  document.getElementById('ri-fields').textContent = radio.dataset.fields      || '—';
+  const descRow = document.getElementById('ri-desc-row');
+  const desc    = radio.dataset.desc || '';
+  if (desc) { document.getElementById('ri-desc').textContent = desc; descRow.style.display=''; }
+  else { descRow.style.display='none'; }
+}
+
+// Mostra info della prima rule all'avvio
+document.addEventListener('DOMContentLoaded', () => {
+  const first = document.querySelector('.rule-radio:checked') || document.querySelector('.rule-radio');
+  if (first) showRuleInfo(first);
+});
+
+document.getElementById('summary-form').addEventListener('submit', function(e) {
+  e.preventDefault();
+  const fe = document.getElementById('form-error');
+  fe.style.display = 'none';
+  const sv = document.getElementById('ui-start').value;
+  const ev = document.getElementById('ui-end').value;
+  if (!sv || !ev) { fe.textContent='{{ t("period.required") }}'; fe.style.display='block'; return; }
+  if (new Date(ev+'Z') <= new Date(sv+'Z')) { fe.textContent='{{ t("period.required") }}'; fe.style.display='block'; return; }
+  document.getElementById('h-start').value = toRFC3339(sv);
+  document.getElementById('h-end').value   = toRFC3339(ev);
+  document.getElementById('h-fmt').value   = document.getElementById('ui-fmt').value;
+  this.submit();
+});
+</script>
+{% endblock %}

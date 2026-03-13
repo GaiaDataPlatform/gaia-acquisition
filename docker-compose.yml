@@ -1,0 +1,209 @@
+# =============================================================================
+# gaia-acquisition — docker-compose.yml  v2.1
+#
+# STRATEGIA VOLUMI
+# ─────────────────────────────────────────────────────────────────────────────
+# BIND MOUNT (host filesystem → container, modificabili senza rebuild)
+#   ./api/routers        → /app/routers         router FastAPI
+#   ./api/services       → /app/services        servizi Python
+#   ./api/templates      → /app/templates       Jinja2 HTML (live, no restart)
+#   ./api/static/css     → /app/static/css      CSS (live, no restart)
+#   ./ingestor/parsers   → /app/parsers         parser NMEA
+#   ./ingestor/adapters  → /app/adapters        adattatori protocollo
+#   ./nginx/nginx.conf   → /etc/nginx/nginx.conf
+#   ./grafana/provisioning → /etc/grafana/provisioning
+#   ./db/init            → /docker-entrypoint-initdb.d  (solo primo avvio)
+#
+# DOCKER VOLUME (dati runtime — non toccare direttamente)
+#   influxdb_data, influxdb_config  serie temporali
+#   postgres_acq_data               schema + config datasources
+#   grafana_data                    dashboard state
+# =============================================================================
+name: gaia-acquisition
+
+networks:
+  acq-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.1.0/24
+
+volumes:
+  influxdb_data:
+  influxdb_config:
+  postgres_acq_data:
+  grafana_data:
+
+services:
+
+  influxdb:
+    image: influxdb:2.7
+    container_name: gaia-acq-influxdb
+    restart: unless-stopped
+    networks:
+      acq-net:
+        ipv4_address: 172.29.1.10
+    ports:
+      - "${INFLUXDB_PORT:-8086}:8086"
+    volumes:
+      - influxdb_data:/var/lib/influxdb2
+      - influxdb_config:/etc/influxdb2
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE:        setup
+      DOCKER_INFLUXDB_INIT_USERNAME:    ${INFLUXDB_ADMIN_USER}
+      DOCKER_INFLUXDB_INIT_PASSWORD:    ${INFLUXDB_ADMIN_PASSWORD}
+      DOCKER_INFLUXDB_INIT_ORG:         ${INFLUXDB_ORG}
+      DOCKER_INFLUXDB_INIT_BUCKET:      gaia_live
+      DOCKER_INFLUXDB_INIT_RETENTION:   720h
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUXDB_ADMIN_TOKEN}
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: gaia-acq-postgres
+    restart: unless-stopped
+    networks:
+      acq-net:
+        ipv4_address: 172.29.1.11
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres_acq_data:/var/lib/postgresql/data
+      # Bind mount: schema modificabile senza rebuild (solo effettivo al primo avvio)
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    environment:
+      POSTGRES_DB:       ${POSTGRES_DB}
+      POSTGRES_USER:     ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  grafana:
+    image: grafana/grafana:10.4.2
+    container_name: gaia-acq-grafana
+    restart: unless-stopped
+    networks:
+      acq-net:
+        ipv4_address: 172.29.1.13
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    volumes:
+      - grafana_data:/var/lib/grafana
+      # Bind mount: dashboard JSON e datasource config modificabili direttamente
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    environment:
+      GF_SECURITY_ADMIN_USER:         ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD:     ${GRAFANA_ADMIN_PASSWORD}
+      GF_SERVER_ROOT_URL:             "%(protocol)s://%(domain)s:%(http_port)s/grafana/"
+      GF_SERVER_SERVE_FROM_SUB_PATH:  "true"
+      GF_AUTH_ANONYMOUS_ENABLED:      "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DATABASE_WAL:                "true"
+      INFLUXDB_URL:   http://influxdb:8086
+      INFLUXDB_TOKEN: ${INFLUXDB_ADMIN_TOKEN}
+      INFLUXDB_ORG:   ${INFLUXDB_ORG}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: gaia-acq-nginx
+    restart: unless-stopped
+    networks:
+      acq-net:
+        ipv4_address: 172.29.1.14
+    ports:
+      - "${ACQ_PORT:-8080}:8080"
+    volumes:
+      # Bind mount: modifica routing/proxy senza rebuild
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - acq-api
+      - grafana
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  acq-api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    image: gaia-acq-api:latest
+    container_name: gaia-acq-api
+    restart: unless-stopped
+    networks:
+      acq-net:
+        ipv4_address: 172.29.1.15
+    depends_on:
+      postgres:
+        condition: service_healthy
+      influxdb:
+        condition: service_healthy
+    volumes:
+      # ── Bind mount: tutto il codice modificabile in campo ──────────────
+      # Modifiche a template e CSS → effetto immediato (Jinja2 auto-reload)
+      - ./api/templates:/app/templates
+      - ./api/i18n.py:/app/i18n.py
+      - ./api/static/css:/app/static/css
+      # Docker socket (read-only) — per leggere dimensioni volumi via API
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Modifiche a router e servizi → docker compose restart acq-api (~3s)
+      - ./api/routers:/app/routers
+      - ./api/services:/app/services
+      # ── Infrastruttura (main.py, auth, db, config) → baked nell'immagine ──
+    environment:
+      POSTGRES_DSN:         postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      INFLUXDB_URL:         http://influxdb:8086
+      INFLUXDB_TOKEN:       ${INFLUXDB_ADMIN_TOKEN}
+      INFLUXDB_ORG:         ${INFLUXDB_ORG}
+      INFLUXDB_BUCKET_LIVE: gaia_live
+      INFLUXDB_BUCKET_RAW:  gaia_raw
+      SECRET_KEY:           ${API_SECRET_KEY}
+      DEBUG:                ${API_DEBUG:-false}
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  ingestor:
+    build:
+      context: ./ingestor
+      dockerfile: Dockerfile
+    image: gaia-ingestor:latest
+    container_name: gaia-acq-ingestor
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      influxdb:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    volumes:
+      # ── Bind mount: parser e adattatori modificabili senza rebuild ──────
+      # Aggiunta/fix parser NMEA → docker compose restart ingestor (~3s)
+      - ./ingestor/parsers:/app/parsers
+      - ./ingestor/adapters:/app/adapters
+      # ── engine.py, writers/, aggregator.py → baked nell'immagine ────────
+    environment:
+      INFLUXDB_URL:         http://localhost:${INFLUXDB_PORT:-8086}
+      INFLUXDB_TOKEN:       ${INFLUXDB_ADMIN_TOKEN}
+      INFLUXDB_ORG:         ${INFLUXDB_ORG}
+      INFLUXDB_BUCKET_LIVE: gaia_live
+      INFLUXDB_BUCKET_RAW:  gaia_raw
+      POSTGRES_DSN:         postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@localhost:5433/${POSTGRES_DB}
+      LOG_LEVEL:            ${INGESTOR_LOG_LEVEL:-INFO}

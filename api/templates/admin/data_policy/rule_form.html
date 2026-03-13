@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+{% block title %}{{ t("policy.rf_edit") if rule else t("policy.rf_new") }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div style="display:flex;align-items:center;gap:.75rem">
+    <a href="/admin/data-policy" class="btn btn-sm btn-secondary">← {{ t("policy.title") }}</a>
+    <h1 class="page-title" style="margin:0">
+      {{ t("policy.rf_edit") if rule else t("policy.rf_new") }}
+    </h1>
+  </div>
+</div>
+
+<form method="POST"
+      action="{{ '/admin/data-policy/rules/' + rule.id|string + '/edit' if rule else '/admin/data-policy/rules/new' }}"
+      id="rule-form"
+      style="max-width:700px">
+
+  <!-- ── Identity ─────────────────────────────────────── -->
+  <div class="card mb-4">
+    <div class="card-header"><h2 class="card-title">{{ t("policy.rf_identity") }}</h2></div>
+    <div class="card-body" style="display:grid;gap:1rem">
+      <div>
+        <label class="form-label">{{ t("policy.rf_name") }} <span style="color:#ef4444">*</span></label>
+        <input type="text" name="name" required
+               value="{{ rule.name if rule else '' }}"
+               placeholder="es. nav_5m"
+               class="form-input font-mono">
+        <p class="form-hint">{{ t("policy.rf_name_hint") }}</p>
+      </div>
+      <div>
+        <label class="form-label">{{ t("policy.rf_desc") }}</label>
+        <input type="text" name="description"
+               value="{{ rule.description or '' if rule else '' }}"
+               placeholder="es. Posizione e velocità — media 5 minuti"
+               class="form-input">
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Source ────────────────────────────────────────── -->
+  <div class="card mb-4">
+    <div class="card-header">
+      <h2 class="card-title">{{ t("policy.rf_source") }}</h2>
+      <span class="card-subtitle">{{ t("policy.rf_source_hint") }}</span>
+    </div>
+    <div class="card-body" style="display:grid;gap:1.25rem">
+
+      <!-- Measurement — populated from InfluxDB via htmx on load -->
+      <div>
+        <label class="form-label">{{ t("policy.rf_measurement") }} <span style="color:#ef4444">*</span></label>
+        <div id="meas-container"
+             hx-get="/admin/data-policy/influx/measurements?selected={{ rule.source_measurement if rule else '' }}"
+             hx-trigger="load"
+             hx-swap="innerHTML">
+          <!-- fallback while loading -->
+          <input type="text" name="source_measurement"
+                 value="{{ rule.source_measurement if rule else '' }}"
+                 class="form-input font-mono" placeholder="navigation">
+        </div>
+        <p class="form-hint">{{ t("policy.rf_measurement_hint") }}</p>
+      </div>
+
+      <!-- Fields — checkboxes loaded when measurement changes -->
+      <div>
+        <label class="form-label">{{ t("policy.rf_fields") }} <span style="color:#ef4444">*</span></label>
+        <div id="fields-panel"
+             hx-get="/admin/data-policy/influx/fields?source_measurement={{ rule.source_measurement if rule else '' }}&selected={{ rule.source_fields|join(',') if rule and rule.source_fields else '' }}"
+             hx-trigger="load"
+             hx-swap="innerHTML"
+             style="min-height:2.5rem;padding:.5rem 0">
+          <p class="text-muted" style="font-size:.85rem">Loading fields…</p>
+        </div>
+        <!-- Hidden field — populated by JS on submit from checked checkboxes -->
+        <input type="hidden" name="source_fields_raw" id="source-fields-hidden"
+               value="{{ rule.source_fields|join(',') if rule and rule.source_fields else '' }}">
+        <p class="form-hint">{{ t("policy.rf_fields_hint") }}</p>
+      </div>
+
+      <!-- Optional source filter -->
+      <div>
+        <label class="form-label">{{ t("policy.rf_filter") }}
+          <span class="badge badge-secondary" style="font-size:.7rem">{{ t("common.optional") }}</span>
+        </label>
+        <input type="text" name="source_filter"
+               value="{{ rule.source_filter or '' if rule else '' }}"
+               placeholder='es. r.source_id == "Seapath"'
+               class="form-input font-mono">
+        <p class="form-hint">{{ t("policy.rf_filter_hint") }}</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Aggregation ───────────────────────────────────── -->
+  <div class="card mb-4">
+    <div class="card-header"><h2 class="card-title">{{ t("policy.rf_agg") }}</h2></div>
+    <div class="card-body" style="display:grid;grid-template-columns:1fr 1fr;gap:1rem">
+      <div>
+        <label class="form-label">{{ t("policy.rf_function") }}</label>
+        <select name="agg_function" class="form-select font-mono">
+          {% for fn in agg_functions %}
+          <option value="{{ fn }}" {{ 'selected' if rule and rule.agg_function == fn }}>{{ fn }}</option>
+          {% endfor %}
+        </select>
+        <p class="form-hint">{{ t("policy.rf_function_hint") }}</p>
+      </div>
+      <div>
+        <label class="form-label">{{ t("policy.rf_window") }}</label>
+        <select name="agg_window" id="agg-window" class="form-select font-mono"
+                onchange="suggestDest()">
+          {% for w in agg_windows %}
+          <option value="{{ w }}" {{ 'selected' if rule and rule.agg_window == w }}>{{ w }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Destination ───────────────────────────────────── -->
+  <div class="card mb-4">
+    <div class="card-header">
+      <h2 class="card-title">{{ t("policy.rf_dest") }}</h2>
+      <span class="card-subtitle">{{ t("policy.rf_dest_hint") }}</span>
+    </div>
+    <div class="card-body" style="display:grid;gap:1rem">
+      <div>
+        <label class="form-label">{{ t("policy.rf_dest_meas") }} <span style="color:#ef4444">*</span></label>
+        <input type="text" name="dest_measurement" id="dest-meas" required
+               value="{{ rule.dest_measurement if rule else '' }}"
+               placeholder="es. navigation_5m"
+               class="form-input font-mono"
+               oninput="this.dataset.userEdited='1'">
+        <p class="form-hint">{{ t("policy.rf_dest_conv") }}</p>
+      </div>
+      <div style="display:flex;align-items:center;gap:.6rem">
+        <input type="checkbox" name="is_active" id="is_active" value="true"
+               {{ 'checked' if not rule or rule.is_active }}
+               style="width:1rem;height:1rem;accent-color:#7c3aed">
+        <label for="is_active" class="form-label" style="margin:0">
+          {{ t("policy.rf_active") }}
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Actions ───────────────────────────────────────── -->
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:.5rem 0">
+    <a href="/admin/data-policy" class="btn btn-secondary">{{ t("common.cancel") }}</a>
+    <button type="submit" class="btn btn-primary">
+      {{ t("policy.rf_save") if rule else t("policy.rf_create") }}
+    </button>
+  </div>
+
+</form>
+
+<style>
+.form-label  { display:block; font-size:.85rem; font-weight:600; color:#374151; margin-bottom:.3rem }
+.form-input  { width:100%; border:1px solid #d1d5db; border-radius:.375rem;
+               padding:.45rem .65rem; font-size:.875rem; box-sizing:border-box }
+.form-input:focus { outline:none; box-shadow:0 0 0 2px #7c3aed40; border-color:#7c3aed }
+.form-select { width:100%; border:1px solid #d1d5db; border-radius:.375rem;
+               padding:.45rem .65rem; font-size:.875rem; background:#fff }
+.form-select:focus { outline:none; box-shadow:0 0 0 2px #7c3aed40; border-color:#7c3aed }
+.form-hint   { font-size:.75rem; color:#9ca3af; margin:.3rem 0 0 }
+.card-subtitle { font-size:.78rem; color:#9ca3af; font-weight:400; margin-left:.5rem }
+.fields-grid { display:flex; flex-wrap:wrap; gap:.4rem .75rem; padding:.25rem 0 }
+.field-label { display:flex; align-items:center; gap:.3rem; font-size:.83rem;
+               cursor:pointer; padding:.25rem .5rem; border-radius:.25rem;
+               border:1px solid #e5e7eb; background:#f9fafb;
+               transition:background .15s,border-color .15s }
+.field-label:hover { background:#ede9fe; border-color:#7c3aed40 }
+.field-label input[type=checkbox] { accent-color:#7c3aed; width:.85rem; height:.85rem }
+</style>
+
+<script>
+// Collect checked field checkboxes into hidden input before form submit
+document.getElementById("rule-form").addEventListener("submit", function() {
+  const checked = [...document.querySelectorAll("#fields-panel .field-cb:checked")]
+    .map(cb => cb.value).filter(Boolean).join(",");
+  // If no checkboxes visible (htmx still loading), keep the existing hidden value
+  if (checked) document.getElementById("source-fields-hidden").value = checked;
+});
+
+// Auto-suggest dest_measurement = {source}_{window} unless user has edited it
+function suggestDest() {
+  const dest = document.getElementById("dest-meas");
+  if (dest && !dest.dataset.userEdited) {
+    const meas = document.querySelector("[name='source_measurement']");
+    const win  = document.getElementById("agg-window");
+    if (meas && win) dest.value = meas.value + "_" + win.value;
+  }
+}
+
+// When htmx replaces meas-container, re-attach change handler for dest suggestion
+document.body.addEventListener("htmx:afterSwap", function(e) {
+  if (e.detail.target.id === "meas-container") {
+    const sel = document.querySelector("[name='source_measurement']");
+    if (sel) {
+      sel.addEventListener("change", suggestDest);
+      // Also trigger fields reload with new measurement
+      // (the select already has hx-get, htmx handles it via 'change')
+    }
+  }
+});
+</script>
+{% endblock %}

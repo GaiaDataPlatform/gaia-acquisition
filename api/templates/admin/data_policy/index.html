@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}{{ t("policy.title") }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>{{ t("policy.title") }}</h2>
+    <p class="text-muted">{{ t("policy.subtitle") }}</p>
+  </div>
+</div>
+
+<!-- ── Retention Policies ──────────────────────────────────────────────── -->
+<div class="card" style="margin-bottom:1.5rem">
+  <h3>{{ t("policy.retention_title") }}</h3>
+  <p class="text-muted" style="margin-bottom:1rem; font-size:0.875rem">
+    {{ t("policy.retention_hint") }}
+  </p>
+  <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:1rem">
+    {% for rp in rp_rows %}
+    {% set live_days = influx_retention.get(rp.bucket_name) %}
+    <div style="border:1px solid var(--color-border); border-radius:var(--radius); padding:1rem">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.75rem">
+        <div>
+          <code style="font-size:0.9rem; font-weight:700">{{ rp.bucket_name }}</code>
+          {% if rp.description %}
+          <p class="text-muted" style="font-size:0.78rem; margin-top:0.2rem">{{ rp.description }}</p>
+          {% endif %}
+        </div>
+        {% if live_days %}
+          <span class="badge badge-attiva">{{ t("policy.influx_days", n=live_days) }}</span>
+        {% else %}
+          <span class="badge badge-chiusa">{{ t("policy.indefinite") }}</span>
+        {% endif %}
+      </div>
+      <form method="POST" action="/admin/data-policy/retention/{{ rp.bucket_name }}"
+            style="display:flex; align-items:center; gap:0.5rem">
+        <input type="number" name="retention_days"
+               value="{{ rp.retention_days or 0 }}" min="0" max="3650"
+               style="width:80px; padding:0.35rem 0.5rem; border:1px solid var(--color-border);
+                      border-radius:var(--radius); font-size:0.875rem; text-align:center">
+        <span class="text-muted" style="font-size:0.875rem">{{ t("common.days") }}</span>
+        <button type="submit" class="btn btn-primary btn-sm" style="margin-left:auto">
+          {{ t("policy.save_retention") }}
+        </button>
+      </form>
+      <p class="text-muted" style="font-size:0.75rem; margin-top:0.5rem">
+        {{ t("policy.updated_at") }}
+        {{ rp.updated_at.strftime('%d/%m/%Y %H:%M') if rp.updated_at else '—' }}
+      </p>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- ── Summary Rules ──────────────────────────────────────────────────── -->
+<div class="card" style="padding:0; overflow:hidden">
+  <div style="display:flex; justify-content:space-between; align-items:center;
+              padding:0.85rem 1.25rem; border-bottom:1px solid var(--color-border);
+              background:#f8f9fa">
+    <div>
+      <strong>{{ t("policy.rules_title") }}</strong>
+      <span class="text-muted" style="font-size:0.82rem; margin-left:0.5rem">
+        — {{ t("policy.rules_hint") }}
+      </span>
+    </div>
+    <a href="/admin/data-policy/rules/new" class="btn btn-primary btn-sm">{{ t("policy.new_rule") }}</a>
+  </div>
+
+  <div class="table-wrapper" style="border:none; border-radius:0">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t("policy.col_name") }}</th>
+          <th>{{ t("policy.col_source") }}</th>
+          <th>{{ t("policy.col_fields") }}</th>
+          <th>{{ t("policy.col_function") }}</th>
+          <th>{{ t("policy.col_window") }}</th>
+          <th>{{ t("policy.col_dest") }}</th>
+          <th>{{ t("policy.col_status") }}</th>
+          <th>{{ t("policy.col_last_run") }}</th>
+          <th class="td-actions">{{ t("policy.col_actions") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rule in rules %}
+        <tr style="{% if not rule.is_active %}opacity:0.55{% endif %}">
+          <td>
+            <strong>{{ rule.name }}</strong>
+            {% if rule.description %}
+            <br><span class="text-muted" style="font-size:0.78rem">{{ rule.description }}</span>
+            {% endif %}
+          </td>
+          <td>
+            <code>{{ rule.source_measurement }}</code>
+            {% if rule.source_filter %}
+            <br><span class="text-muted" style="font-size:0.75rem">{{ rule.source_filter }}</span>
+            {% endif %}
+          </td>
+          <td style="max-width:200px">
+            {% for f in rule.source_fields %}
+            <code style="font-size:0.75rem; background:#f0f2f5; padding:0.1rem 0.3rem;
+                         border-radius:3px; margin:1px; display:inline-block">{{ f }}</code>
+            {% endfor %}
+          </td>
+          <td style="text-align:center">
+            <code style="color:#6f42c1; font-weight:700">{{ rule.agg_function }}</code>
+          </td>
+          <td style="text-align:center">
+            <span class="badge badge-pianificata">{{ rule.agg_window }}</span>
+          </td>
+          <td><code>{{ rule.dest_measurement }}</code></td>
+          <td style="text-align:center">
+            <form method="POST" action="/admin/data-policy/rules/{{ rule.id }}/toggle">
+              <button type="submit"
+                      class="badge {% if rule.is_active %}badge-attiva{% else %}badge-chiusa{% endif %}"
+                      style="border:none; cursor:pointer">
+                {{ t("policy.rule_active") if rule.is_active else t("policy.rule_inactive") }}
+              </button>
+            </form>
+          </td>
+          <td style="text-align:center; white-space:nowrap">
+            {% if rule.last_run_at %}
+              <span style="font-size:0.8rem">{{ rule.last_run_at.strftime('%d/%m %H:%M') }}</span><br>
+              {% if rule.last_run_status and rule.last_run_status != 'ok' %}
+              <span style="font-size:0.75rem; color:var(--color-danger)">⚠ {{ rule.last_run_status[:20] }}</span>
+              {% else %}
+              <span style="font-size:0.75rem; color:var(--color-success)">✓ ok</span>
+              {% endif %}
+            {% else %}
+              <span class="text-muted" style="font-size:0.8rem">{{ t("common.never") }}</span>
+            {% endif %}
+          </td>
+          <td class="td-actions">
+            <form method="POST" action="/admin/data-policy/rules/{{ rule.id }}/run-now" style="display:inline">
+              <button type="submit" class="btn btn-ghost btn-sm" title="{{ t('common.run_now') }}">▶</button>
+            </form>
+            <a href="/admin/data-policy/rules/{{ rule.id }}/edit" class="btn btn-ghost btn-sm">✏</a>
+            <form method="POST" action="/admin/data-policy/rules/{{ rule.id }}/delete" style="display:inline"
+                  onsubmit="return confirm({{ t('policy.confirm_delete', name=rule.name) | tojson }})">
+              <button type="submit" class="btn btn-ghost btn-sm"
+                      style="color:var(--color-danger)">✕</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="9" class="empty-state">
+            {{ t("policy.no_rules") }}
+            <a href="/admin/data-policy/rules/new">{{ t("policy.create_first") }}</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="alert" style="background:#fff8e1; border-color:#ffe082; color:#5d4037; margin-top:1rem">
+  {{ t("policy.scheduler_info") }}
+</div>
+
+{% endblock %}

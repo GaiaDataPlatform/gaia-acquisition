@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}
+  {% if ds %}{{ t("ds.form_edit", name=ds.name) }}{% else %}{{ t("ds.form_new") }}{% endif %}
+  — Gaia Data Platform
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h2>{% if ds %}{{ t("ds.form_edit", name=ds.name) }}{% else %}{{ t("ds.form_new") }}{% endif %}</h2>
+  <a href="/datasources" class="btn btn-ghost">{{ t("common.back") }}</a>
+</div>
+
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
+
+<div class="card">
+  <form method="post"
+        action="{% if ds %}/datasources/{{ ds.id }}/edit{% else %}/datasources/new{% endif %}">
+
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="name">{{ t("ds.field_name") }}</label>
+        <input type="text" id="name" name="name"
+               value="{{ ds.name if ds else '' }}"
+               placeholder="e.g. seapath-main" required>
+        <small class="text-muted">{{ t("ds.field_name_hint") }}</small>
+      </div>
+
+      <div class="form-group">
+        <label for="protocol">{{ t("ds.field_protocol") }}</label>
+        <select id="protocol" name="protocol">
+          <option value="udp_broadcast" {% if not ds or ds.protocol == 'udp_broadcast' %}selected{% endif %}>UDP Broadcast</option>
+          <option value="udp_unicast"   {% if ds and ds.protocol == 'udp_unicast' %}selected{% endif %}>UDP Unicast</option>
+          <option value="tcp_client"    {% if ds and ds.protocol == 'tcp_client' %}selected{% endif %}>TCP Client</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="host">{{ t("ds.field_host") }}</label>
+        <input type="text" id="host" name="host"
+               value="{{ ds.host if ds else '' }}"
+               placeholder="e.g. 192.168.4.10 or 0.0.0.0" required>
+        <small class="text-muted">{{ t("ds.field_host_hint") }}</small>
+      </div>
+
+      <div class="form-group">
+        <label for="port">{{ t("ds.field_port") }}</label>
+        <input type="number" id="port" name="port"
+               value="{{ ds.port if ds else '' }}"
+               min="1" max="65535" required>
+      </div>
+
+      <div class="form-group">
+        <label for="parser_hint">{{ t("ds.field_parser") }}</label>
+        <input type="text" id="parser_hint" name="parser_hint"
+               value="{{ ds.parser_hint if ds else '' }}"
+               placeholder="Leave blank for auto-detect">
+        <small class="text-muted">{{ t("ds.field_parser_hint") }}</small>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label for="description">{{ t("ds.field_desc") }}</label>
+      <input type="text" id="description" name="description"
+             value="{{ ds.description if ds else '' }}"
+             placeholder="e.g. Kongsberg Seapath 380 — navigation and attitude">
+    </div>
+
+    <div class="form-group">
+      <label for="notes">{{ t("ds.field_notes") }}</label>
+      <textarea id="notes" name="notes" rows="2">{{ ds.notes if ds else '' }}</textarea>
+    </div>
+
+    <div class="form-actions">
+      <a href="/datasources" class="btn btn-ghost">{{ t("common.cancel") }}</a>
+      <button type="submit" class="btn btn-primary">
+        {% if ds %}{{ t("ds.save_edit") }}{% else %}{{ t("ds.save_new") }}{% endif %}
+      </button>
+    </div>
+  </form>
+</div>
+{% endblock %}

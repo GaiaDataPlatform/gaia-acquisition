@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}{{ t("status.title") }} — Gaia Acquisition{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1 class="page-title">{{ t("status.title") }}</h1>
+  <span class="text-muted" style="font-size:.85rem">{{ now }} &nbsp;({{ t("status.autorefresh") }})</span>
+</div>
+
+<!-- InfluxDB -->
+<div class="card mb-4">
+  <div class="card-header"><h2 class="card-title">{{ t("status.influxdb") }}</h2></div>
+  <div class="card-body">
+    <div style="display:flex;gap:2rem;align-items:center;flex-wrap:wrap">
+      <span class="badge {% if influx.ok %}badge-active{% else %}badge-error{% endif %}" style="font-size:1rem;padding:.4rem .9rem">
+        {% if influx.ok %}&#9679; {{ t("status.influx_ok", ver=influx.version) }}{% else %}&#10007; {{ t("status.influx_err") }}{% endif %}
+      </span>
+      <span><code>{{ influx_url }}</code></span>
+      <a href="{{ influx_url }}" target="_blank" class="btn btn-sm btn-secondary">{{ t("status.open_ui") }}</a>
+    </div>
+    <div class="mt-3">
+      {% if last_nmea %}
+        <span class="text-muted">{{ t("status.last_nmea") }}</span> <strong>{{ last_nmea }}</strong>
+      {% else %}
+        <span class="badge badge-warning">{{ t("status.no_nmea") }}</span>
+      {% endif %}
+    </div>
+    {% if not influx.ok %}
+      <div class="alert alert-error mt-2">{{ influx.msg }}</div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- CPU & RAM -->
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:1.5rem" class="mb-4">
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">{{ t("status.cpu") }}</h2></div>
+    <div class="card-body">
+      <div class="mb-3">
+        <div style="display:flex;justify-content:space-between;margin-bottom:.4rem">
+          <span>{{ t("status.usage") }}</span><strong>{{ cpu_pct }}%</strong>
+        </div>
+        <div style="background:#e5e7eb;border-radius:4px;height:10px">
+          <div style="width:{{ cpu_pct }}%;background:{% if cpu_pct>85 %}#ef4444{% elif cpu_pct>60 %}#f59e0b{% else %}#22c55e{% endif %};height:100%;border-radius:4px"></div>
+        </div>
+      </div>
+      <table class="table" style="font-size:.85rem">
+        <tr><td class="text-muted">{{ t("status.load_1m") }}</td><td><strong>{{ load1 }}</strong></td></tr>
+        <tr><td class="text-muted">{{ t("status.load_5m") }}</td><td><strong>{{ load5 }}</strong></td></tr>
+        <tr><td class="text-muted">{{ t("status.load_15m") }}</td><td><strong>{{ load15 }}</strong></td></tr>
+        <tr><td class="text-muted">{{ t("status.processes") }}</td><td><strong>{{ proc_count }}</strong></td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header"><h2 class="card-title">{{ t("status.ram") }}</h2></div>
+    <div class="card-body">
+      <div class="mb-3">
+        <div style="display:flex;justify-content:space-between;margin-bottom:.4rem">
+          <span>{{ t("status.usage") }}</span><strong>{{ mem_pct }}%</strong>
+        </div>
+        <div style="background:#e5e7eb;border-radius:4px;height:10px">
+          <div style="width:{{ mem_pct }}%;background:{% if mem_pct>85 %}#ef4444{% elif mem_pct>70 %}#f59e0b{% else %}#22c55e{% endif %};height:100%;border-radius:4px"></div>
+        </div>
+      </div>
+      <table class="table" style="font-size:.85rem">
+        <tr><td class="text-muted">{{ t("status.total") }}</td><td><strong>{{ mem_total }}</strong></td></tr>
+        <tr><td class="text-muted">{{ t("status.used") }}</td><td><strong>{{ mem_used }}</strong></td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Real filesystems (deduplicated by device) -->
+<div class="card mb-4">
+  <div class="card-header"><h2 class="card-title">{{ t("status.disk") }}</h2></div>
+  <div class="card-body">
+    {% if disks %}
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t("status.mount") }}</th>
+          <th>{{ t("status.device") }}</th>
+          <th style="text-align:right">{{ t("status.total") }}</th>
+          <th style="text-align:right">{{ t("status.used") }}</th>
+          <th style="text-align:right">{{ t("status.free") }}</th>
+          <th style="min-width:140px">{{ t("status.usage") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in disks %}
+        <tr>
+          <td><code>{{ d.mountpoint }}</code></td>
+          <td><span class="text-muted" style="font-size:.82rem">{{ d.device }}</span></td>
+          <td style="text-align:right">{{ d.total }}</td>
+          <td style="text-align:right">{{ d.used }}</td>
+          <td style="text-align:right">{{ d.free }}</td>
+          <td>
+            <div style="display:flex;align-items:center;gap:.5rem">
+              <div style="flex:1;background:#e5e7eb;border-radius:3px;height:8px">
+                <div style="width:{{ d.pct }}%;background:{% if d.pct>90 %}#ef4444{% elif d.pct>75 %}#f59e0b{% else %}#22c55e{% endif %};height:100%;border-radius:3px"></div>
+              </div>
+              <span style="font-size:.8rem;min-width:34px">{{ d.pct }}%</span>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="text-muted">{{ t("common.no_data") }}</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Docker volumes (via Docker Engine API socket) -->
+<div class="card mb-4">
+  <div class="card-header"><h2 class="card-title">{{ t("status.docker_vols") }}</h2></div>
+  <div class="card-body">
+    {% if vol_err %}
+      <div class="alert alert-warning" style="font-size:.88rem">
+        ⚠ {{ t("status.no_docker_vols") }}<br>
+        <code style="font-size:.82rem;color:#92400e">{{ vol_err }}</code>
+      </div>
+    {% elif docker_vols %}
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t("status.vol_name") }}</th>
+          <th style="text-align:right">{{ t("status.vol_size") }}</th>
+          <th style="text-align:right">{{ t("status.vol_refs") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for v in docker_vols %}
+        <tr>
+          <td><code style="font-size:.84rem">{{ v.name }}</code></td>
+          <td style="text-align:right">
+            {% if v.computed %}<strong>{{ v.size }}</strong>{% else %}<span class="text-muted">—</span>{% endif %}
+          </td>
+          <td style="text-align:right">
+            <span class="badge {% if v.ref_count > 0 %}badge-active{% else %}badge-secondary{% endif %}">{{ v.ref_count }}</span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="text-muted" style="font-size:.88rem">{{ t("common.no_data") }}</p>
+    {% endif %}
+  </div>
+</div>
+
+<script>setTimeout(() => location.reload(), 30000);</script>
+{% endblock %}

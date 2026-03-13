@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+{% block title %}{{ t("export.title") }} — {{ t("export.step2_label") }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>📥 {{ t("export.title") }}</h2>
+    <p class="text-muted">{{ t("export.step2_desc") }}</p>
+  </div>
+</div>
+
+<div class="wizard-steps">
+  <div class="wizard-step done"><span class="step-num">✓</span><span class="step-label">{{ t("export.step1_label") }}</span></div>
+  <div class="wizard-step-sep">›</div>
+  <div class="wizard-step active"><span class="step-num">2</span><span class="step-label">{{ t("export.step2_label") }}</span></div>
+  <div class="wizard-step-sep">›</div>
+  <div class="wizard-step"><span class="step-num">3</span><span class="step-label">{{ t("export.step3_label") }}</span></div>
+</div>
+
+<div class="card period-summary">
+  <div class="period-summary-row">
+    <div class="period-item">
+      <span class="period-label">{{ t("period.start") }}</span>
+      <span class="period-value">{{ start | replace("T"," ") | replace("Z","") | truncate(16,True,"") }}</span>
+    </div>
+    <div class="period-arrow">→</div>
+    <div class="period-item">
+      <span class="period-label">{{ t("period.end") }}</span>
+      <span class="period-value">{{ end | replace("T"," ") | replace("Z","") | truncate(16,True,"") }}</span>
+    </div>
+    <div class="period-item">
+      <span class="period-label">{{ t("period.interval") }}</span>
+      <span class="period-value">{% for val,label in intervals %}{% if val==interval %}{{ label }}{% endif %}{% endfor %}</span>
+    </div>
+    <div class="period-item">
+      <span class="period-label">{{ t("period.format") }}</span>
+      <span class="period-value">{% for val,label in formats %}{% if val==fmt %}{{ label }}{% endif %}{% endfor %}</span>
+    </div>
+    <a href="/dataexport" class="btn btn-ghost btn-sm">{{ t("export.modify") }}</a>
+  </div>
+</div>
+
+{% if error == 'no_channels' %}
+<div class="alert alert-error">{{ t("export.no_channels") }}</div>
+{% endif %}
+
+{% if not grouped %}
+<div class="card">
+  <div class="empty-state">
+    <div style="font-size:2rem;margin-bottom:0.5rem">📡</div>
+    <p><strong>{{ t("export.no_data_influx") }}</strong></p>
+    <p class="text-muted" style="margin-top:0.4rem">
+      {{ t("export.no_data_hint") }} <a href="/datasources">Datasources</a>.
+    </p>
+  </div>
+</div>
+{% else %}
+
+<!-- Indica se aggregazione è attiva (interval != raw) -->
+<div id="agg-mode-note" style="display:none" class="alert alert-info" style="margin-bottom:1rem">
+  {{ t("export.aggregation") }}: abilitata — puoi scegliere la funzione per ogni campo.
+</div>
+
+<form method="post" action="/dataexport/download" id="export-form">
+  <input type="hidden" name="start"    value="{{ start }}">
+  <input type="hidden" name="end"      value="{{ end }}">
+  <input type="hidden" name="interval" value="{{ interval }}">
+  <input type="hidden" name="fmt"      value="{{ fmt }}">
+
+  <div class="param-toolbar">
+    <div class="param-toolbar-left">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="selectAll()">{{ t("common.select_all") }}</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="deselectAll()">{{ t("common.deselect_all") }}</button>
+      <span class="selection-count text-muted" id="sel-count">{{ t("export.selected_zero") }}</span>
+    </div>
+    <div class="param-toolbar-right">
+      <span class="dot-legend">
+        <span class="data-dot data-dot-ok"></span> {{ t("export.data_ok") }}
+        <span class="data-dot data-dot-empty" style="margin-left:.75rem"></span> {{ t("export.data_empty") }}
+        <span class="data-dot data-dot-loading" style="margin-left:.75rem"></span> {{ t("export.data_checking") }}
+      </span>
+    </div>
+  </div>
+
+  <div class="param-tree card" id="param-tree">
+    {% for source_id, sentences in grouped.items() %}
+    <div class="tree-source" id="src-{{ loop.index }}">
+      <div class="tree-source-header" onclick="toggleSource('src-{{ loop.index }}')">
+        <button type="button" class="tree-toggle" aria-label="toggle">▼</button>
+        <input type="checkbox" class="tree-check src-check"
+               id="chk-src-{{ loop.index }}"
+               data-level="source" data-target="src-{{ loop.index }}"
+               onchange="toggleSourceCheck(this)">
+        <label for="chk-src-{{ loop.index }}" class="tree-label tree-label-source"
+               onclick="event.stopPropagation()">📡 {{ source_id }}</label>
+        <span class="tree-count text-muted">({{ sentences.values()|map('length')|sum }} parameters)</span>
+      </div>
+      <div class="tree-source-body" id="src-{{ loop.index }}-body">
+        {% for sentence_type, fields in sentences.items() %}
+        <div class="tree-sentence" id="snt-{{ loop.index0 }}-{{ loop.index }}">
+          <div class="tree-sentence-header" onclick="toggleSentence('snt-{{ loop.index0 }}-{{ loop.index }}')">
+            <button type="button" class="tree-toggle" aria-label="toggle">▼</button>
+            <input type="checkbox" class="tree-check snt-check"
+                   id="chk-snt-{{ loop.index0 }}-{{ loop.index }}"
+                   data-level="sentence" data-target="snt-{{ loop.index0 }}-{{ loop.index }}"
+                   onchange="toggleSentenceCheck(this)">
+            <label for="chk-snt-{{ loop.index0 }}-{{ loop.index }}" class="tree-label tree-label-sentence"
+                   onclick="event.stopPropagation()">{{ sentence_type }}</label>
+            <span class="tree-count text-muted">({{ fields|length }})</span>
+          </div>
+          <div class="tree-sentence-body" id="snt-{{ loop.index0 }}-{{ loop.index }}-body">
+            {% for item in fields %}
+            <div class="tree-field" id="field-row-{{ item.channel|replace('.', '-') }}">
+              <input type="checkbox" class="tree-check field-check"
+                     name="channels" value="{{ item.channel }}"
+                     id="chk-{{ item.channel|replace('.', '-') }}"
+                     data-channel="{{ item.channel }}"
+                     data-sentence-parent="snt-{{ loop.index0 }}-{{ loop.index }}"
+                     data-source-parent="src-{{ loop.index0 + 1 }}"
+                     onchange="onFieldChange(this); updateCount()">
+              <label for="chk-{{ item.channel|replace('.', '-') }}" class="tree-label tree-label-field">
+                <span class="field-name">{{ item.field }}</span>
+                <code class="field-channel">{{ item.channel }}</code>
+                <span class="field-meas badge badge-{{ item.measurement }}">{{ item.measurement }}</span>
+              </label>
+              <!-- Selettore aggregazione: visibile solo quando interval != raw -->
+              <select class="agg-select"
+                      name="agg__{{ item.channel|replace('.', '__') }}"
+                      id="agg-{{ item.channel|replace('.', '-') }}"
+                      disabled>
+                {% for fn in agg_functions %}
+                <option value="{{ fn }}" {% if fn == 'mean' %}selected{% endif %}>{{ fn }}</option>
+                {% endfor %}
+              </select>
+              <span class="dot-container"
+                    hx-get="/dataexport/api/check-data?channel={{ item.channel }}&start={{ start }}&end={{ end }}"
+                    hx-trigger="load" hx-swap="innerHTML">
+                <span class="data-dot data-dot-loading"></span>
+              </span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="form-actions" style="margin-top:1rem">
+    <a href="/dataexport" class="btn btn-ghost">{{ t("common.back") }}</a>
+    <button type="submit" class="btn btn-primary" id="download-btn" disabled>
+      {{ t("export.download_btn") }}
+    </button>
+  </div>
+</form>
+{% endif %}
+
+<script>
+const IS_AGGREGATED = "{{ interval }}" !== "raw";
+
+// Abilita/disabilita i select di aggregazione
+function updateAggSelects() {
+  document.querySelectorAll('.agg-select').forEach(s => {
+    const chkId = 'chk-' + s.id.replace('agg-','');
+    const chk   = document.getElementById(chkId);
+    s.disabled  = !IS_AGGREGATED || !(chk && chk.checked);
+  });
+}
+
+function onFieldChange(chk) {
+  if (IS_AGGREGATED) {
+    const selId = 'agg-' + chk.id.replace('chk-','');
+    const sel   = document.getElementById(selId);
+    if (sel) sel.disabled = !chk.checked;
+  }
+  updateParentChecks();
+}
+
+function updateCount(){
+  const n=document.querySelectorAll('.field-check:checked').length;
+  document.getElementById('sel-count').textContent=
+    n===0?'{{ t("export.selected_zero") }}':n===1?'{{ t("export.selected_one") }}':`${n} parameters selected`;
+  document.getElementById('download-btn').disabled=(n===0);
+}
+function selectAll(){
+  document.querySelectorAll('.field-check').forEach(c=>c.checked=true);
+  document.querySelectorAll('.snt-check,.src-check').forEach(c=>{c.checked=true;c.indeterminate=false;});
+  updateAggSelects(); updateCount();
+}
+function deselectAll(){
+  document.querySelectorAll('.field-check').forEach(c=>c.checked=false);
+  document.querySelectorAll('.snt-check,.src-check').forEach(c=>{c.checked=false;c.indeterminate=false;});
+  updateAggSelects(); updateCount();
+}
+function toggleSourceCheck(srcCheck){
+  const t=srcCheck.dataset.target;
+  document.querySelectorAll(`#${t} .field-check`).forEach(c=>c.checked=srcCheck.checked);
+  document.querySelectorAll(`#${t} .snt-check`).forEach(c=>{c.checked=srcCheck.checked;c.indeterminate=false;});
+  srcCheck.indeterminate=false;
+  updateAggSelects(); updateCount();
+}
+function toggleSentenceCheck(sntCheck){
+  const t=sntCheck.dataset.target;
+  document.querySelectorAll(`#${t} .field-check`).forEach(c=>c.checked=sntCheck.checked);
+  sntCheck.indeterminate=false;
+  updateParentChecks(); updateAggSelects(); updateCount();
+}
+function updateParentChecks(){
+  document.querySelectorAll('.snt-check').forEach(sntCheck=>{
+    const t=sntCheck.dataset.target;
+    const fields=Array.from(document.querySelectorAll(`#${t} .field-check`));
+    const n=fields.filter(c=>c.checked).length;
+    if(n===0){sntCheck.checked=false;sntCheck.indeterminate=false;}
+    else if(n===fields.length){sntCheck.checked=true;sntCheck.indeterminate=false;}
+    else{sntCheck.checked=false;sntCheck.indeterminate=true;}
+  });
+  document.querySelectorAll('.src-check').forEach(srcCheck=>{
+    const t=srcCheck.dataset.target;
+    const fields=Array.from(document.querySelectorAll(`#${t} .field-check`));
+    const n=fields.filter(c=>c.checked).length;
+    if(n===0){srcCheck.checked=false;srcCheck.indeterminate=false;}
+    else if(n===fields.length){srcCheck.checked=true;srcCheck.indeterminate=false;}
+    else{srcCheck.checked=false;srcCheck.indeterminate=true;}
+  });
+}
+function toggleSource(id){const b=document.getElementById(id+'-body'),tg=document.querySelector(`#${id}>.tree-source-header .tree-toggle`);if(!b)return;const c=b.style.display==='none';b.style.display=c?'':'none';tg.textContent=c?'▼':'▶';}
+function toggleSentence(id){const b=document.getElementById(id+'-body'),tg=document.querySelector(`#${id}>.tree-sentence-header .tree-toggle`);if(!b)return;const c=b.style.display==='none';b.style.display=c?'':'none';tg.textContent=c?'▼':'▶';}
+
+document.addEventListener('DOMContentLoaded',()=>{
+  updateCount();
+  if(IS_AGGREGATED) document.getElementById('agg-mode-note').style.display='block';
+  htmx.on('htmx:afterRequest', updateCount);
+});
+</script>
+{% endblock %}

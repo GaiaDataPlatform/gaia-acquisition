@@ -1,0 +1,86 @@
+{#
+  Datasource table row — rendered both in the full list and as an htmx swap
+  target after toggle. The t() and user variables come from the parent context.
+
+  Runtime status → badge colour mapping:
+    active  🟢  badge-attiva    data flowing normally
+    idle    🟡  badge-pending   no data received in last 60s
+    error   🔴  badge-chiusa    socket/adapter error
+    unknown ⚪  badge-unknown   waiting for first ingestor poll
+#}
+{% set rs = ds.runtime_status or 'unknown' %}
+{% set rs_cfg = {
+    'active':  ('🟢', 'badge-attiva',  t("ds.rt_receiving")),
+    'idle':    ('🟡', 'badge-pending', t("ds.rt_idle")),
+    'error':   ('🔴', 'badge-chiusa',  ds.last_error or t("ds.rt_error")),
+    'unknown': ('⚪', 'badge-unknown', t("ds.rt_waiting")),
+} %}
+{% set icon, badge_cls, tooltip = rs_cfg.get(rs, ('⚪','badge-unknown', t("ds.rt_waiting"))) %}
+
+<tr id="ds-row-{{ ds.id }}">
+  <td>
+    <strong>{{ ds.name }}</strong>
+    {% if ds.description %}<br><small class="text-muted">{{ ds.description }}</small>{% endif %}
+  </td>
+  <td><code>{{ ds.protocol }}</code></td>
+  <td><code>{{ ds.host }}</code></td>
+  <td><code>{{ ds.port }}</code></td>
+  <td>{{ ds.parser_hint or '<span class="text-muted">auto</span>' | safe }}</td>
+  <td>
+    <!-- Config status: is_active (admin-controlled) -->
+    <span class="badge {% if ds.is_active %}badge-attiva{% else %}badge-chiusa{% endif %}"
+          style="margin-bottom:3px">
+      {% if ds.is_active %}{{ t("common.enabled") }}{% else %}{{ t("common.disabled") }}{% endif %}
+    </span>
+    <br>
+    <!-- Runtime status: written back by the ingestor -->
+    <span class="badge {{ badge_cls }}" title="{{ tooltip }}">
+      {{ icon }} {{ rs }}
+    </span>
+    {% if ds.last_seen_at %}
+    <br><small class="text-muted" style="font-size:0.72rem">
+      {{ t("ds.last_seen") }} {{ ds.last_seen_at.strftime('%H:%M:%S') }}
+    </small>
+    {% endif %}
+    {% if rs == 'error' and ds.last_error %}
+    <br><small style="color:var(--color-error);font-size:0.72rem"
+               title="{{ ds.last_error }}">
+      {{ ds.last_error[:60] }}{% if ds.last_error|length > 60 %}…{% endif %}
+    </small>
+    {% endif %}
+  </td>
+  <td style="text-align:right; font-size:0.82rem; color:var(--color-muted)">
+    {{ ds.msg_count_total or 0 }}
+  </td>
+  <td class="td-actions">
+    {% if user %}
+    <!-- Raw preview: fetches last 10 records from gaia_raw via htmx -->
+    <button class="btn btn-sm btn-ghost"
+            hx-get="/influx/inspect/{{ ds.name }}/raw"
+            hx-target="#influx-panel-body"
+            hx-swap="innerHTML"
+            hx-indicator="#influx-spinner"
+            onclick="openInfluxPanel('{{ ds.name }}', '{{ t("ds.btn_raw") }}')">
+      {{ t("ds.btn_raw") }}
+    </button>
+    <!-- Parsed preview: fetches last 10 pivoted records from gaia_live via htmx -->
+    <button class="btn btn-sm btn-ghost"
+            hx-get="/influx/inspect/{{ ds.name }}/parsed"
+            hx-target="#influx-panel-body"
+            hx-swap="innerHTML"
+            hx-indicator="#influx-spinner"
+            onclick="openInfluxPanel('{{ ds.name }}', '{{ t("ds.btn_parsed") }}')">
+      {{ t("ds.btn_parsed") }}
+    </button>
+    {% endif %}
+    {% if user and user.role == 'admin' %}
+    <a href="/datasources/{{ ds.id }}/edit" class="btn btn-sm btn-ghost">{{ t("ds.btn_edit") }}</a>
+    <button class="btn btn-sm {% if ds.is_active %}btn-warning{% else %}btn-primary{% endif %}"
+            hx-post="/datasources/{{ ds.id }}/toggle"
+            hx-target="#ds-row-{{ ds.id }}"
+            hx-swap="outerHTML">
+      {% if ds.is_active %}{{ t("ds.btn_disable") }}{% else %}{{ t("ds.btn_enable") }}{% endif %}
+    </button>
+    {% endif %}
+  </td>
+</tr>

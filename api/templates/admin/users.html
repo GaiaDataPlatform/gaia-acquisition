@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}{{ t("admin.users_title") }} — Gaia Data Platform{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h2>{{ t("admin.users_title") }}</h2>
+  <a href="/admin/users/new" class="btn btn-primary">{{ t("admin.new_user") }}</a>
+</div>
+
+<div class="table-wrapper">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>{{ t("admin.col_username") }}</th>
+        <th>{{ t("admin.col_display") }}</th>
+        <th>{{ t("admin.col_email") }}</th>
+        <th>{{ t("admin.col_role") }}</th>
+        <th>{{ t("admin.col_status") }}</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for u in users %}
+      <tr>
+        <td><strong>{{ u.username }}</strong></td>
+        <td>{{ u.display_name }}</td>
+        <td>{{ u.email or '—' }}</td>
+        <td><span class="badge badge-{{ u.role }}">{{ u.role }}</span></td>
+        <td>
+          <span class="badge {% if u.is_active %}badge-attiva{% else %}badge-chiusa{% endif %}">
+            {% if u.is_active %}{{ t("common.active") }}{% else %}{{ t("common.inactive") }}{% endif %}
+          </span>
+        </td>
+        <td class="td-actions">
+          {% if u.id != user.user_id %}
+          <form method="post" action="/admin/users/{{ u.id }}/toggle" style="display:inline">
+            <button type="submit" class="btn btn-sm btn-ghost">
+              {% if u.is_active %}{{ t("admin.btn_disable") }}{% else %}{{ t("admin.btn_enable") }}{% endif %}
+            </button>
+          </form>
+          <button class="btn btn-sm btn-ghost"
+                  onclick="document.getElementById('reset-{{ u.id }}').style.display='block'">
+            {{ t("admin.btn_reset_pwd") }}
+          </button>
+          {% else %}
+          <span class="text-muted">{{ t("admin.you") }}</span>
+          {% endif %}
+        </td>
+      </tr>
+      <!-- Inline password reset — hidden by default, shown on button click -->
+      <tr id="reset-{{ u.id }}" style="display:none; background:#f9f9f9">
+        <td colspan="6">
+          <form method="post" action="/admin/users/{{ u.id }}/reset-password"
+                style="display:flex; gap:0.5rem; align-items:center; padding:0.5rem">
+            <input type="password" name="new_password"
+                   placeholder="{{ t('admin.new_password') }}"
+                   required minlength="8" style="flex:1">
+            <button type="submit" class="btn btn-sm btn-warning">{{ t("admin.set_password") }}</button>
+            <button type="button" class="btn btn-sm btn-ghost"
+                    onclick="document.getElementById('reset-{{ u.id }}').style.display='none'">
+              {{ t("common.cancel") }}
+            </button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

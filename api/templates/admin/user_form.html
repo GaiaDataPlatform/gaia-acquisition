@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ t("admin.form_new_title") }} — Gaia Data Platform{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h2>{{ t("admin.form_new_title") }}</h2>
+  <a href="/admin/users" class="btn btn-ghost">{{ t("common.back") }}</a>
+</div>
+
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
+
+<div class="card" style="max-width:500px">
+  <form method="post" action="/admin/users/new">
+    <div class="form-group">
+      <label for="username">{{ t("admin.field_username") }}</label>
+      <input type="text" id="username" name="username" required autocomplete="off">
+    </div>
+    <div class="form-group">
+      <label for="display_name">{{ t("admin.field_display") }}</label>
+      <input type="text" id="display_name" name="display_name" required>
+    </div>
+    <div class="form-group">
+      <label for="email">{{ t("admin.field_email") }}</label>
+      <input type="email" id="email" name="email">
+    </div>
+    <div class="form-group">
+      <label for="role">{{ t("admin.field_role") }}</label>
+      <select id="role" name="role">
+        <option value="operatore">Operatore</option>
+        <option value="capo_missione">Capo Missione</option>
+        <option value="admin">Admin</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label for="password">{{ t("admin.field_password") }}</label>
+      <input type="password" id="password" name="password"
+             required minlength="8" autocomplete="new-password">
+    </div>
+    <div class="form-actions">
+      <a href="/admin/users" class="btn btn-ghost">{{ t("common.cancel") }}</a>
+      <button type="submit" class="btn btn-primary">{{ t("admin.btn_create") }}</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

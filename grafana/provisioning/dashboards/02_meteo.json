@@ -1,0 +1,192 @@
+{
+  "uid": "gaia-meteo",
+  "title": "Meteo",
+  "description": "Wind, pressure, temperature, humidity, solar radiation",
+  "tags": ["gaia", "meteo"],
+  "timezone": "utc",
+  "refresh": "10s",
+  "time": { "from": "now-1h", "to": "now" },
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Wind Speed (knots)",
+      "type": "stat",
+      "gridPos": { "x": 0, "y": 0, "w": 3, "h": 4 },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "area" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "velocityKn", "decimals": 1,
+          "thresholds": { "mode": "absolute", "steps": [
+            { "value": null, "color": "green" },
+            { "value": 15, "color": "yellow" },
+            { "value": 25, "color": "red" }
+          ]}
+        }
+      },
+      "targets": [{
+        "datasource": { "type": "influxdb", "uid": "${DS_INFLUXDB-LIVE}" },
+        "query": "from(bucket: \"gaia_live\")\n  |> range(start: -5m)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"meteo\" and r[\"_field\"] == \"wind_speed_knots\")\n  |> last()",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 2,
+      "title": "Wind Direction (°T)",
+      "type": "stat",
+      "gridPos": { "x": 3, "y": 0, "w": 3, "h": 4 },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "none", "graphMode": "none" },
+      "fieldConfig": { "defaults": { "unit": "°", "decimals": 0 } },
+      "targets": [{
+        "datasource": { "type": "influxdb", "uid": "${DS_INFLUXDB-LIVE}" },
+        "query": "from(bucket: \"gaia_live\")\n  |> range(start: -5m)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"meteo\" and (r[\"_field\"] == \"wind_dir_true\" or r[\"_field\"] == \"wind_angle\"))\n  |> last()",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 3,
+      "title": "Pressure (hPa)",
+      "type": "stat",
+      "gridPos": { "x": 6, "y": 0, "w": 3, "h": 4 },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "none", "graphMode": "area" },
+      "fieldConfig": { "defaults": { "unit": "pressureBar", "decimals": 1,
+        "mappings": [],
+        "overrides": []
+      }},
+      "targets": [{
+        "datasource": { "type": "influxdb", "uid": "${DS_INFLUXDB-LIVE}" },
+        "query": "from(bucket: \"gaia_live\")\n  |> range(start: -5m)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"meteo\" and r[\"_field\"] == \"pressure_hpa\")\n  |> last()",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 4,
+      "title": "Air Temp (°C)",
+      "type": "stat",
+      "gridPos": { "x": 9, "y": 0, "w": 3, "h": 4 },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "area" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius", "decimals": 1,
+          "thresholds": { "mode": "absolute", "steps": [
+            { "value": null, "color": "blue" },
+            { "value": 15, "color": "green" },
+            { "value": 30, "color": "red" }
+          ]}
+        }
+      },
+      "targets": [{
+        "datasource": { "type": "influxdb", "uid": "${DS_INFLUXDB-LIVE}" },
+        "query": "from(bucket: \"gaia_live\")\n  |> range(start: -5m)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"meteo\" and r[\"_field\"] == \"air_temp_c\")\n  |> last()",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 5,
+      "title": "Humidity (%)",
+      "type": "stat",
+      "gridPos": { "x": 12, "y": 0, "w": 3, "h": 4 },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "none" },
+      "fieldConfig": { "defaults": { "unit": "percent", "decimals": 0 } },
+      "targets": [{
+        "datasource": { "type": "influxdb", "uid": "${DS_INFLUXDB-LIVE}" },
+        "query": "from(bucket: \"gaia_live\")\n  |> range(start: -5m)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"meteo\" and r[\"_field\"] == \"rel_humidity\")\n  |> last()",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 6,
+      "title": "Solar Radiation (W/m²)",
+      "type": "stat",
+      "gridPos": { "x": 15, "y": 0, "w": 3, "h": 4 },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "wm2", "decimals": 0,
+          "thresholds": { "mode": "absolute", "steps": [
+            { "value": null, "color": "dark-blue" },
+            { "value": 200, "color": "yellow" },
+            { "value": 600, "color": "orange" }
+          ]}
+        }
+      },
+      "targets": [{
+        "datasource": { "type": "influxdb", "uid": "${DS_INFLUXDB-LIVE}" },
+        "query": "from(bucket: \"gaia_live\")\n  |> range(start: -5m)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"meteo\" and r[\"_field\"] == \"solar_radiation_wm2\")\n  |> last()",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 10,
+      "title": "Wind Speed History",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "options": { "tooltip": { "mode": "multi" }, "legend": { "displayMode": "list", "placement": "bottom" } },
+      "fieldConfig": {
+        "defaults": { "custom": { "lineWidth": 2, "fillOpacity": 8 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "wind_speed_knots" }, "properties": [{ "id": "unit", "value": "velocityKn" }, { "id": "displayName", "value": "Speed (kn)" }, { "id": "color", "value": { "fixedColor": "#3B82F6", "mode": "fixed" } }] },
+          { "matcher": { "id": "byName", "options": "wind_speed_max_ms" }, "properties": [{ "id": "unit", "value": "velocityms" }, { "id": "displayName", "value": "Gust (m/s)" }, { "id": "color", "value": { "fixedColor": "#EF4444", "mode": "fixed" } }] }
+        ]
+      },
+      "targets": [{
+        "datasource": { "type": "influxdb", "uid": "${DS_INFLUXDB-LIVE}" },
+        "query": "from(bucket: \"gaia_live\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"meteo\" and (r[\"_field\"] == \"wind_speed_knots\" or r[\"_field\"] == \"wind_speed_max_ms\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 11,
+      "title": "Pressure & Temperature",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "options": { "tooltip": { "mode": "multi" } },
+      "fieldConfig": {
+        "defaults": { "custom": { "lineWidth": 2, "fillOpacity": 5 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "pressure_hpa" }, "properties": [{ "id": "unit", "value": "pressureBar" }, { "id": "custom.axisPlacement", "value": "right" }, { "id": "color", "value": { "fixedColor": "#8B5CF6", "mode": "fixed" } }] },
+          { "matcher": { "id": "byName", "options": "air_temp_c" }, "properties": [{ "id": "unit", "value": "celsius" }, { "id": "color", "value": { "fixedColor": "#F59E0B", "mode": "fixed" } }] }
+        ]
+      },
+      "targets": [{
+        "datasource": { "type": "influxdb", "uid": "${DS_INFLUXDB-LIVE}" },
+        "query": "from(bucket: \"gaia_live\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"meteo\" and (r[\"_field\"] == \"pressure_hpa\" or r[\"_field\"] == \"air_temp_c\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 12,
+      "title": "Solar Radiation & Humidity",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 7 },
+      "fieldConfig": {
+        "defaults": { "custom": { "lineWidth": 1, "fillOpacity": 10 } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "solar_radiation_wm2" }, "properties": [{ "id": "unit", "value": "wm2" }, { "id": "color", "value": { "fixedColor": "#F59E0B", "mode": "fixed" } }] },
+          { "matcher": { "id": "byName", "options": "rel_humidity" }, "properties": [{ "id": "unit", "value": "percent" }, { "id": "custom.axisPlacement", "value": "right" }, { "id": "color", "value": { "fixedColor": "#06B6D4", "mode": "fixed" } }] }
+        ]
+      },
+      "targets": [{
+        "datasource": { "type": "influxdb", "uid": "${DS_INFLUXDB-LIVE}" },
+        "query": "from(bucket: \"gaia_live\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"meteo\" and (r[\"_field\"] == \"solar_radiation_wm2\" or r[\"_field\"] == \"rel_humidity\"))\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 13,
+      "title": "Dew Point (°C)",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 7 },
+      "fieldConfig": {
+        "defaults": { "unit": "celsius", "custom": { "lineWidth": 1 }, "color": { "mode": "fixed", "fixedColor": "#06B6D4" } }
+      },
+      "targets": [{
+        "datasource": { "type": "influxdb", "uid": "${DS_INFLUXDB-LIVE}" },
+        "query": "from(bucket: \"gaia_live\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r[\"_measurement\"] == \"meteo\" and r[\"_field\"] == \"dew_point_c\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)",
+        "refId": "A"
+      }]
+    }
+  ],
+  "schemaVersion": 39,
+  "version": 1
+}

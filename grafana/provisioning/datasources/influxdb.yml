@@ -1,0 +1,50 @@
+# =============================================================================
+# Grafana — datasource provisioning
+# InfluxDB 2.x con Flux query language
+# Le variabili ${VAR} sono risolte da Grafana dalle env del container
+# =============================================================================
+
+apiVersion: 1
+
+datasources:
+  - name: InfluxDB-Live
+    type: influxdb
+    access: proxy
+    url: ${INFLUXDB_URL}
+    jsonData:
+      version: Flux
+      organization: ${INFLUXDB_ORG}
+      defaultBucket: gaia_live
+      tlsSkipVerify: true
+    secureJsonData:
+      token: ${INFLUXDB_TOKEN}
+    isDefault: true
+    editable: false
+
+  - name: InfluxDB-Raw
+    type: influxdb
+    access: proxy
+    url: ${INFLUXDB_URL}
+    jsonData:
+      version: Flux
+      organization: ${INFLUXDB_ORG}
+      defaultBucket: gaia_raw
+      tlsSkipVerify: true
+    secureJsonData:
+      token: ${INFLUXDB_TOKEN}
+    isDefault: false
+    editable: false
+
+  - name: InfluxDB-Summary
+    type: influxdb
+    access: proxy
+    url: ${INFLUXDB_URL}
+    jsonData:
+      version: Flux
+      organization: ${INFLUXDB_ORG}
+      defaultBucket: gaia_summary
+      tlsSkipVerify: true
+    secureJsonData:
+      token: ${INFLUXDB_TOKEN}
+    isDefault: false
+    editable: false

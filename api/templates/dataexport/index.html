@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}{{ t("export.title") }} — Gaia Acquisition{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>📥 {{ t("export.title") }}</h2>
+    <p class="text-muted">{{ t("export.step1_desc") }}</p>
+  </div>
+</div>
+
+<div class="wizard-steps">
+  <div class="wizard-step active"><span class="step-num">1</span><span class="step-label">{{ t("export.step1_label") }}</span></div>
+  <div class="wizard-step-sep">›</div>
+  <div class="wizard-step"><span class="step-num">2</span><span class="step-label">{{ t("export.step2_label") }}</span></div>
+  <div class="wizard-step-sep">›</div>
+  <div class="wizard-step"><span class="step-num">3</span><span class="step-label">{{ t("export.step3_label") }}</span></div>
+</div>
+
+{% if error %}
+<div class="alert alert-error" style="margin-bottom:1rem">{{ error }}</div>
+{% endif %}
+
+<div class="card">
+  <form id="period-form" method="get" action="/dataexport/parameters" novalidate>
+    <input type="hidden" id="h-start"    name="start">
+    <input type="hidden" id="h-end"      name="end">
+    <input type="hidden" id="h-interval" name="interval">
+    <input type="hidden" id="h-fmt"      name="fmt">
+
+    <div class="section-title">{{ t("period.start") }} / {{ t("period.end") }}</div>
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="ui-start">{{ t("period.start") }} <span class="req">*</span></label>
+        <input type="datetime-local" id="ui-start" required>
+        <small class="text-muted">{{ t("period.utc_note") }}</small>
+      </div>
+      <div class="form-group">
+        <label for="ui-end">{{ t("period.end") }} <span class="req">*</span></label>
+        <input type="datetime-local" id="ui-end" required>
+        <small class="text-muted">{{ t("period.utc_note") }}</small>
+      </div>
+      <div class="form-group">
+        <label>{{ t("period.duration") }}</label>
+        <input type="text" id="ui-duration" readonly
+               style="background:#f8f9fa;color:var(--color-muted);cursor:default" placeholder="—">
+      </div>
+    </div>
+
+    <div class="quick-periods" style="margin-bottom:1.5rem">
+      <span class="text-muted" style="font-size:.8rem;margin-right:.5rem">{{ t("period.quick") }}</span>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="setLast(1,'h')">{{ t("period.last_1h") }}</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="setLast(6,'h')">{{ t("period.last_6h") }}</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="setLast(24,'h')">{{ t("period.last_24h") }}</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="setLast(7,'d')">{{ t("period.last_7d") }}</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="setLast(30,'d')">{{ t("period.last_30d") }}</button>
+    </div>
+
+    <hr class="divider">
+
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="ui-interval">{{ t("period.interval") }}</label>
+        <select id="ui-interval">
+          {% for val, lbl in intervals %}
+          <option value="{{ val }}" {% if val == '1m' %}selected{% endif %}>{{ lbl }}</option>
+          {% endfor %}
+        </select>
+        <small class="text-muted">{{ t("period.interval_note") }}</small>
+      </div>
+      <div class="form-group">
+        <label for="ui-fmt">{{ t("period.format") }}</label>
+        <select id="ui-fmt">
+          {% for val, lbl in formats %}
+          <option value="{{ val }}">{{ lbl }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <div id="form-error" style="display:none" class="alert alert-error"></div>
+    <div class="form-actions">
+      <a href="/" class="btn btn-ghost">{{ t("common.cancel") }}</a>
+      <button type="submit" class="btn btn-primary">{{ t("common.next") }} {{ t("export.step2_label") }} →</button>
+    </div>
+  </form>
+</div>
+
+<script>
+const uiStart=document.getElementById('ui-start'),uiEnd=document.getElementById('ui-end'),
+      uiDuration=document.getElementById('ui-duration'),formError=document.getElementById('form-error');
+function toDatetimeLocal(d){const p=n=>String(n).padStart(2,'0');return`${d.getUTCFullYear()}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())}T${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;}
+function toRFC3339(val){if(!val)return'';const base=val.length===16?val+':00':val.substring(0,19);return base+'Z';}
+function updateDuration(){const sv=uiStart.value,ev=uiEnd.value;if(!sv||!ev){uiDuration.value='—';return;}const ms=new Date(ev+'Z')-new Date(sv+'Z');if(ms<=0){uiDuration.value='—';return;}const m=Math.floor(ms/60000),d=Math.floor(m/1440),h=Math.floor((m%1440)/60),mn=m%60;uiDuration.value=[d&&`${d}g`,h&&`${h}h`,mn&&`${mn}min`].filter(Boolean).join(' ')||'<1 min';}
+uiStart.addEventListener('change',updateDuration);uiEnd.addEventListener('change',updateDuration);
+function setLast(n,unit){const now=new Date(),s=new Date(now);if(unit==='h')s.setUTCHours(s.getUTCHours()-n);else s.setUTCDate(s.getUTCDate()-n);uiStart.value=toDatetimeLocal(s);uiEnd.value=toDatetimeLocal(now);updateDuration();}
+setLast(24,'h');
+document.getElementById('period-form').addEventListener('submit',function(e){
+  e.preventDefault();formError.style.display='none';
+  const sv=uiStart.value,ev=uiEnd.value;
+  if(!sv||!ev){formError.textContent='{{ t("period.required") }}';formError.style.display='block';return;}
+  const sMs=new Date(sv+'Z').getTime(),eMs=new Date(ev+'Z').getTime();
+  if(isNaN(sMs)||isNaN(eMs)||eMs<=sMs){formError.textContent='{{ t("period.required") }}';formError.style.display='block';return;}
+  document.getElementById('h-start').value=toRFC3339(sv);
+  document.getElementById('h-end').value=toRFC3339(ev);
+  document.getElementById('h-interval').value=document.getElementById('ui-interval').value;
+  document.getElementById('h-fmt').value=document.getElementById('ui-fmt').value;
+  const p=new URLSearchParams({start:document.getElementById('h-start').value,end:document.getElementById('h-end').value,interval:document.getElementById('h-interval').value,fmt:document.getElementById('h-fmt').value});
+  window.location.href='/dataexport/parameters?'+p.toString();
+});
+</script>
+{% endblock %}

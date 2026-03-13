@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% block title %}{{ t("live.title") }} — Gaia Data Platform{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>{{ t("live.title") }}</h2>
+    <p class="text-muted">{{ t("live.subtitle", max=max_fields) }}</p>
+  </div>
+</div>
+
+{% if saved %}
+<div class="alert" style="background:#d1fae5; border-color:#6ee7b7; color:#065f46; margin-bottom:1.5rem">
+  {{ t("live.saved") }}
+</div>
+{% endif %}
+
+{% if not can_edit %}
+<div class="alert" style="background:#fef3c7; border-color:#fcd34d; color:#92400e; margin-bottom:1.5rem">
+  {{ t("live.readonly_warn") }}
+</div>
+{% endif %}
+
+<!-- Currently active fields summary -->
+<div class="card" style="margin-bottom:1.5rem">
+  <h3 style="margin-bottom:0.75rem">{{ t("live.active_fields", n=current_fields|length, max=max_fields) }}</h3>
+  {% if current_fields %}
+  <div style="display:flex; flex-wrap:wrap; gap:0.5rem">
+    {% for f in current_fields %}
+    <div style="display:flex; align-items:center; gap:0.5rem;
+                background:#e0f2fe; border:1px solid #bae6fd;
+                border-radius:var(--radius); padding:0.3rem 0.75rem">
+      <strong style="font-size:0.9rem; color:#0369a1">{{ f.label }}</strong>
+      <code style="font-size:0.72rem; color:#0284c7">{{ f.channel }}</code>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="text-muted">{{ t("live.no_fields") }}</p>
+  {% endif %}
+</div>
+
+<!-- Field selection form -->
+<form id="live-form" method="post" action="/live-settings/save">
+  <div class="card" style="padding:0; overflow:hidden">
+    <div style="display:flex; justify-content:space-between; align-items:center;
+                padding:0.85rem 1.25rem; background:#f8f9fa;
+                border-bottom:1px solid var(--color-border)">
+      <div>
+        <strong>{{ t("live.catalog_title") }}</strong>
+        <span class="text-muted" style="font-size:0.82rem; margin-left:0.5rem">
+          — {{ t("live.catalog_hint", max=max_fields) }}
+        </span>
+      </div>
+      <span id="sel-counter" style="font-size:0.85rem; color:var(--color-muted)">
+        {{ t("live.counter", n=current_fields|length, max=max_fields) }}
+      </span>
+    </div>
+
+    <div style="padding:1rem; max-height:480px; overflow-y:auto">
+      {% if grouped %}
+        {% for source_id, sentences in grouped.items() %}
+        <!-- Collapsible source block -->
+        <div class="ls-source">
+          <button type="button" class="ls-source-toggle" onclick="toggleSource(this)">
+            <span class="ls-chevron">▶</span>
+            <span>{{ source_id }}</span>
+            <span class="ls-source-count" id="sc-{{ source_id }}">
+              {% set ns = namespace(cnt=0) %}
+              {% for snt, items in sentences.items() %}
+                {% for item in items %}
+                  {% if item.channel in current_channels %}{% set ns.cnt = ns.cnt + 1 %}{% endif %}
+                {% endfor %}
+              {% endfor %}
+              {% if ns.cnt > 0 %}{{ t("live.active_count", n=ns.cnt) }}{% endif %}
+            </span>
+          </button>
+          <div class="ls-source-body" style="display:none">
+            {% for sentence_type, items in sentences.items() %}
+            <div class="ls-sentence">{{ sentence_type }}</div>
+            <div class="ls-fields-grid">
+              {% for item in items %}
+              {% set chk = item.channel in current_channels %}
+              <label class="ls-field {% if not can_edit %}ls-field-readonly{% endif %}">
+                <input type="checkbox"
+                       name="channels"
+                       value="{{ item.channel }}"
+                       {% if chk %}checked{% endif %}
+                       {% if not can_edit %}disabled{% endif %}
+                       onchange="onFieldToggle(this)"
+                       data-channel="{{ item.channel }}">
+                <span class="ls-field-name">{{ item.field | capitalize }}</span>
+                <code class="ls-field-full">{{ item.channel }}</code>
+              </label>
+              {% endfor %}
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      {% else %}
+      <div style="padding:2rem; text-align:center; color:var(--color-muted)">
+        {{ t("live.no_catalog") }}<br>
+        <small>{{ t("live.no_catalog_hint") }}</small>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if can_edit %}
+  <div class="form-actions" style="margin-top:1rem">
+    <a href="/" class="btn btn-ghost">{{ t("common.cancel") }}</a>
+    <button type="submit" id="save-btn" class="btn btn-primary">
+      {{ t("live.save_btn") }}
+    </button>
+  </div>
+  {% endif %}
+</form>
+
+<script>
+const MAX       = {{ max_fields }};
+const MAX_ALERT = {{ t("live.max_alert", max=max_fields) | tojson }};
+let count = {{ current_fields|length }};
+
+function updateCounter() {
+  document.getElementById('sel-counter').textContent =
+    count + '/' + MAX + ' selected';
+}
+
+function onFieldToggle(cb) {
+  if (cb.checked) {
+    if (count >= MAX) {
+      cb.checked = false;
+      alert(MAX_ALERT);
+      return;
+    }
+    count++;
+  } else {
+    count--;
+  }
+  updateCounter();
+  // Update per-source active-field counter badge
+  const src = cb.dataset.channel.split('.')[0];
+  const sc  = document.getElementById('sc-' + src);
+  if (sc) {
+    const n = document.querySelectorAll(
+      `input[data-channel^="${src}."][type=checkbox]:checked`).length;
+    sc.textContent = n > 0 ? n + ' active' : '';
+  }
+}
+
+function toggleSource(btn) {
+  const body = btn.nextElementSibling;
+  const chev = btn.querySelector('.ls-chevron');
+  const open = body.style.display !== 'none';
+  body.style.display = open ? 'none' : 'block';
+  chev.textContent   = open ? '▶' : '▼';
+}
+
+// Auto-expand sources that have active fields
+document.querySelectorAll('.ls-source').forEach(src => {
+  if (src.querySelector('input:checked')) {
+    toggleSource(src.querySelector('.ls-source-toggle'));
+  }
+});
+</script>
+{% endblock %}

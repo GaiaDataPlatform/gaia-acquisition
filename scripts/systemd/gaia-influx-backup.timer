@@ -1,0 +1,14 @@
+[Unit]
+Description=Gaia Acquisition — InfluxDB nightly backup timer
+Requires=gaia-influx-backup.service
+
+[Timer]
+# Runs every night at 01:00 local time
+OnCalendar=*-*-* 01:00:00
+# Jitter up to 5 minutes to avoid NFS storms if multiple services share Unity
+RandomizedDelaySec=300
+# Run immediately if the last trigger was missed (e.g., host was off)
+Persistent=true
+
+[Install]
+WantedBy=timers.target

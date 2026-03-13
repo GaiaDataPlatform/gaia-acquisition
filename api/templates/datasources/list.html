@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ t("ds.title") }} — Gaia Data Platform{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>{{ t("ds.title") }}</h2>
+    <p class="text-muted">{{ t("ds.subtitle") }}</p>
+  </div>
+  {% if user and user.role == 'admin' %}
+  <a href="/datasources/new" class="btn btn-primary">{{ t("ds.new") }}</a>
+  {% endif %}
+</div>
+
+{% if not datasources %}
+<div class="empty-state"><p>{{ t("ds.none") }}</p></div>
+{% else %}
+<div class="table-wrapper">
+  <table class="table" id="datasources-table">
+    <thead>
+      <tr>
+        <th>{{ t("ds.col_name") }}</th>
+        <th>{{ t("ds.col_protocol") }}</th>
+        <th>{{ t("ds.col_host") }}</th>
+        <th>{{ t("ds.col_port") }}</th>
+        <th>{{ t("ds.col_parser") }}</th>
+        <th>{{ t("ds.col_status") }}</th>
+        <th style="text-align:right">{{ t("ds.col_total_msg") }}</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for ds in datasources %}
+      {% include "datasources/row.html" %}
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<!-- Preview panel — populated via htmx when Raw/Parsed buttons are clicked -->
+<div id="influx-panel" class="influx-panel" style="display:none">
+  <div class="influx-panel-header">
+    <span>
+      {{ t("ds.preview_title") }}
+      <strong id="influx-panel-mode"></strong>
+      — {{ t("ds.preview_source") }} <strong id="influx-panel-title"></strong>
+    </span>
+    <button class="btn btn-sm btn-ghost" style="color:#fff" onclick="closeInfluxPanel()">✕</button>
+  </div>
+  <div class="influx-panel-body">
+    <span id="influx-spinner" class="htmx-indicator text-muted"
+          style="padding:0.75rem 1rem; display:block">{{ t("ds.preview_loading") }}</span>
+    <div id="influx-panel-body"></div>
+  </div>
+</div>
+
+<script>
+function openInfluxPanel(sourceName, mode) {
+  document.getElementById('influx-panel').style.display = 'block';
+  document.getElementById('influx-panel-title').textContent = sourceName;
+  document.getElementById('influx-panel-mode').textContent = mode;
+  setTimeout(function() {
+    document.getElementById('influx-panel').scrollIntoView({behavior:'smooth', block:'nearest'});
+  }, 50);
+}
+function closeInfluxPanel() {
+  document.getElementById('influx-panel').style.display = 'none';
+  document.getElementById('influx-panel-body').innerHTML = '';
+}
+</script>
+{% endblock %}

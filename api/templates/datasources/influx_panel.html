@@ -1,0 +1,30 @@
+{#
+  htmx swap target — rendered by /influx/inspect/{ds_name}/{raw|parsed}
+  Shows a compact table of up to 10 records, or an informational message.
+#}
+{% if error %}
+<p class="influx-error">⚠ {{ error }}</p>
+{% elif not rows %}
+<p class="influx-error">
+  {% if t is defined %}{{ t("ds.preview_no_data") }}{% else %}No data in last 24h for this source.{% endif %}
+</p>
+{% else %}
+<div style="overflow-x:auto">
+  <table class="table influx-table">
+    <thead>
+      <tr>{% for col in columns %}<th>{{ col }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+    {% for row in rows %}
+      <tr>
+        {% for cell in row %}
+        <td style="{% if loop.last %}font-family:monospace; word-break:break-all{% else %}white-space:nowrap{% endif %}">
+          {{ cell }}
+        </td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}

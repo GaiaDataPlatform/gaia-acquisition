@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Gaia Acquisition{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/main.css">
+  <script src="/static/js/htmx.min.js"></script>
+</head>
+<body>
+
+{% if user is defined and user %}
+
+<nav class="navbar">
+  <div class="nav-brand">
+    <span class="nav-logo">&#9875;</span>
+    <span class="nav-title">Gaia <span style="color:#4ade80">Acquisition</span></span>
+  </div>
+
+  <div class="nav-links">
+
+    <a href="/system-status"
+       class="nav-plain{% if request.url.path.startswith('/system-status') %} active{% endif %}">
+      {{ t("nav.system_status") if t is defined else "System Status" }}
+    </a>
+
+    <!-- Ingestor & Data -->
+    <div class="nav-group{% if request.url.path.startswith('/datasources') or request.url.path.startswith('/dataexport') or request.url.path.startswith('/summary-export') or request.url.path.startswith('/live-settings') %} active-group{% endif %}"
+         tabindex="0">
+      <button type="button" class="nav-group-btn" tabindex="-1"
+              onclick="this.parentElement.focus()">
+        {{ t("nav.ingestor_data") if t is defined else "Ingestor and Data" }}
+        <span class="nav-caret">&#9660;</span>
+      </button>
+      <div class="nav-drop">
+        <a href="/datasources"{% if request.url.path.startswith('/datasources') %} class="active"{% endif %}>
+          {{ t("nav.datasources") if t is defined else "Datasources" }}</a>
+        <a href="/dataexport"{% if request.url.path.startswith('/dataexport') %} class="active"{% endif %}>
+          {{ t("nav.data_export") if t is defined else "Data Export" }}</a>
+        <a href="/summary-export"{% if request.url.path.startswith('/summary-export') %} class="active"{% endif %}>
+          {{ t("nav.summary_export") if t is defined else "Summary Export" }}</a>
+        <a href="/live-settings"{% if request.url.path.startswith('/live-settings') %} class="active"{% endif %}>
+          {{ t("nav.live_display") if t is defined else "Live Display" }}</a>
+        {% if user.role == 'admin' %}
+        <hr>
+        <a href="/admin/data-policy"{% if request.url.path.startswith('/admin/data-policy') %} class="active"{% endif %}>
+          {{ t("nav.data_policy") if t is defined else "Data Policy" }}</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <a href="/grafana/" target="_blank" class="nav-plain">
+      {{ t("nav.dashboards") if t is defined else "Dashboards" }} &#8599;</a>
+
+    {% if user.role == 'admin' %}
+    <div class="nav-group{% if request.url.path.startswith('/admin/users') %} active-group{% endif %}"
+         tabindex="0">
+      <button type="button" class="nav-group-btn" tabindex="-1"
+              onclick="this.parentElement.focus()">
+        {{ t("nav.admin") if t is defined else "Admin" }} <span class="nav-caret">&#9660;</span>
+      </button>
+      <div class="nav-drop">
+        <a href="/admin/users"{% if request.url.path.startswith('/admin/users') %} class="active"{% endif %}>
+          {{ t("nav.users") if t is defined else "Utenti" }}</a>
+      </div>
+    </div>
+    {% endif %}
+
+  </div><!-- /nav-links -->
+
+  <div class="nav-user">
+    <span class="nav-username">{{ user.display_name }}</span>
+    <span class="nav-role badge badge-{{ user.role }}">{{ user.role }}</span>
+    <form method="post" action="/logout" style="display:inline">
+      <button type="submit" class="btn btn-ghost btn-sm">
+        {{ t("nav.logout") if t is defined else "Logout" }}</button>
+    </form>
+  </div>
+</nav>
+
+<!-- Live data bar -->
+<div class="live-bar">
+  <div class="live-bar-left">
+    <span class="live-dot"></span>
+    <span class="live-label">LIVE</span>
+    <div class="live-fields" id="live-fields-container">
+      <span class="live-placeholder">{{ t("common.loading") if t is defined else "Loading…" }}</span>
+    </div>
+  </div>
+</div>
+
+{% endif %}
+
+<main class="container">
+  {% block content %}{% endblock %}
+</main>
+
+{% if user is defined and user %}
+<script>
+let _liveFields = [];
+async function initLiveBar() {
+  try {
+    const r = await fetch('/live-settings/api/fields');
+    if (!r.ok) return;
+    _liveFields = await r.json();
+  } catch { return; }
+  renderLiveBar();
+  fetchLiveValues();
+}
+function renderLiveBar() {
+  const c = document.getElementById('live-fields-container');
+  if (!c) return;
+  if (!_liveFields.length) {
+    c.innerHTML = '<span class="live-placeholder">—</span>';
+    return;
+  }
+  c.innerHTML = _liveFields.map(f => {
+    const id = 'lv_' + f.channel.replace(/\./g, '_');
+    return `<span class="live-field"><span class="live-field-label">${f.label}</span><span class="live-field-value" id="${id}">&#8212;</span></span>`;
+  }).join('');
+}
+async function fetchLiveValues() {
+  for (const f of _liveFields) {
+    const el = document.getElementById('lv_' + f.channel.replace(/\./g, '_'));
+    if (!el) continue;
+    try {
+      const r = await fetch('/dataexport/api/live-value?channel=' + encodeURIComponent(f.channel));
+      if (r.ok) {
+        const d = await r.json();
+        if (d.value != null) { const v = parseFloat(d.value); el.textContent = isNaN(v) ? d.value : v.toFixed(5); }
+        else el.textContent = '—';
+      }
+    } catch {}
+  }
+}
+initLiveBar();
+setInterval(fetchLiveValues, 5000);
+</script>
+{% endif %}
+
+</body>
+</html>
