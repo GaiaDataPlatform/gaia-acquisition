@@ -1,5 +1,5 @@
 """
-gaia-acquisition — FastAPI app  (v0.5.1)
+gaia-acquisition — FastAPI app  (v0.6.0)
 """
 import asyncio
 from contextlib import asynccontextmanager
@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from config import settings
-from db import init_pool, close_pool
+from db import init_db, close_db
 from routers import (
     auth, admin, datasources, data_policy,
     dataexport, live_settings, system_status, summary_export, influx_inspect,
@@ -21,10 +21,12 @@ from routers import (
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # ── Startup ──────────────────────────────────────────────────────────
-    await init_pool()
-    app.state.influx_url   = settings.influxdb_url
-    app.state.influx_token = settings.influxdb_token
-    app.state.influx_org   = settings.influxdb_org
+    await init_db()
+    app.state.influx_url         = settings.influxdb_url
+    app.state.influx_token       = settings.influxdb_token
+    app.state.influx_org         = settings.influxdb_org
+    app.state.influx_bucket_live = settings.influxdb_bucket_live
+    app.state.influx_bucket_raw  = settings.influxdb_bucket_raw
 
     # Start aggregator scheduler as background task.
     # Imported here (not at module level) because aggregator_runner.py is a
@@ -40,7 +42,7 @@ async def lifespan(app: FastAPI):
         await _agg_task
     except asyncio.CancelledError:
         pass
-    await close_pool()
+    await close_db()
 
 
 app = FastAPI(
@@ -66,8 +68,6 @@ app.include_router(api_live.router)
 @app.get("/health")
 async def health():
     return {"status": "ok", "stack": "acquisition"}
-
-
 
 
 @app.get("/", response_class=HTMLResponse)

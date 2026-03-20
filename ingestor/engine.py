@@ -2,11 +2,11 @@
 Ingestor engine.
 
 Responsibilities:
-  - Poll PostGIS for active datasource configurations
+  - Poll SQLite for active datasource configurations
   - Spawn / teardown UdpAdapter tasks dynamically
   - Route raw NMEA messages through the parser pipeline
   - Write results to InfluxDB
-  - Update runtime_status / last_seen_at on gaia.datasources
+  - Update runtime_status / last_seen_at on datasources table
   - Emit periodic statistics
 """
 
@@ -17,7 +17,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
-import asyncpg
+import aiosqlite
 
 from config import settings
 from adapters.udp import UdpAdapter
@@ -39,10 +39,9 @@ class IngestorEngine:
         self._running = False
         self._pipeline = ParserPipeline()
         self._writer: InfluxWriter | None = None
-        self._pg: asyncpg.Pool | None = None
 
         # Per-source message counters and last-seen timestamps
-        self._source_last_seen: dict[str, datetime] = {}   # source_id -> utc dt
+        self._source_last_seen: dict[str, datetime] = {}
         self._source_msg_count: dict[str, int] = defaultdict(int)
 
         # Stats window
@@ -65,23 +64,20 @@ class IngestorEngine:
             bucket_live=settings.influxdb_bucket_live,
         )
 
-        self._pg = await asyncpg.create_pool(
-            dsn=settings.postgres_dsn,
-            min_size=1,
-            max_size=3,
-        )
-        log.info("Connected to PostGIS — ingestor starting")
+        # Reset all datasources to 'unknown' at startup
+        async with aiosqlite.connect(settings.sqlite_path) as db:
+            await db.execute("PRAGMA journal_mode = WAL")
+            await db.execute(
+                "UPDATE datasources SET runtime_status = 'unknown', last_error = NULL"
+            )
+            await db.commit()
+
+        log.info("Connected to SQLite: %s", settings.sqlite_path)
         log.info(
             "Parser pipeline ready: %d exact, %d wildcard parsers",
             len(self._pipeline._exact),
             len(self._pipeline._wildcard),
         )
-
-        # Reset all datasources to 'unknown' at startup
-        async with self._pg.acquire() as conn:
-            await conn.execute(
-                "UPDATE gaia.datasources SET runtime_status='unknown', last_error=NULL"
-            )
 
         await asyncio.gather(
             self._consumer_loop(),
@@ -96,8 +92,6 @@ class IngestorEngine:
             task.cancel()
         if self._adapters:
             await asyncio.gather(*self._adapters.values(), return_exceptions=True)
-        if self._pg:
-            await self._pg.close()
         if self._writer:
             self._writer.close()
         log.info("Ingestor stopped cleanly")
@@ -110,7 +104,7 @@ class IngestorEngine:
         while self._running:
             await asyncio.sleep(_STATS_INTERVAL)
             elapsed = time.monotonic() - self._stats_window_start
-            rate = self._count_received / elapsed if elapsed > 0 else 0
+            rate    = self._count_received / elapsed if elapsed > 0 else 0
 
             log.info(
                 "=== INGESTOR STATS (last %.0fs) ===  "
@@ -126,49 +120,41 @@ class IngestorEngine:
 
             now = datetime.now(tz=timezone.utc)
 
-            # Update runtime_status per source in PostGIS
             try:
-                async with self._pg.acquire() as conn:
-                    # Fetch active sources to check idle/active status
-                    rows = await conn.fetch(
-                        "SELECT id::text, name FROM gaia.datasources WHERE is_active=TRUE"
-                    )
-                    for row in rows:
-                        sid = row["id"]
-                        sname = row["name"]
-                        last = self._source_last_seen.get(sid)
-                        count = self._source_msg_count.get(sid, 0)
-
-                        if last is None:
-                            # Adapter running but no messages received yet
-                            status = "idle"
-                        else:
-                            age = (now - last).total_seconds()
-                            status = "active" if age < _IDLE_THRESHOLD else "idle"
-
-                        await conn.execute(
-                            """
-                            UPDATE gaia.datasources
-                            SET runtime_status = $1::gaia.source_status,
-                                last_seen_at   = $2,
-                                msg_count_total = msg_count_total + $3
-                            WHERE id = $4::uuid
-                            """,
-                            status, last, count, sid,
-                        )
+                async with aiosqlite.connect(settings.sqlite_path) as db:
+                    await db.execute("PRAGMA journal_mode = WAL")
+                    for sid, last_seen in self._source_last_seen.items():
+                        age    = (now - last_seen).total_seconds()
+                        status = "active" if age < _IDLE_THRESHOLD else "idle"
+                        count  = self._source_msg_count[sid]
                         if count > 0:
                             log.info(
                                 "  %-30s  %s  %d msg in window",
-                                sname, status, count,
+                                sid, status, count,
                             )
-                        # Reset window counter
+                        await db.execute(
+                            """
+                            UPDATE datasources SET
+                                runtime_status  = ?,
+                                last_seen_at    = ?,
+                                msg_count_total = msg_count_total + ?
+                            WHERE id = ?
+                            """,
+                            (
+                                status,
+                                last_seen.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                count,
+                                sid,
+                            ),
+                        )
                         self._source_msg_count[sid] = 0
+                    await db.commit()
             except Exception:
-                log.exception("Error updating datasource status in PostGIS")
+                log.exception("Error updating datasource status in SQLite")
 
             # Reset stats window
-            self._count_received = 0
-            self._count_parsed = 0
+            self._count_received    = 0
+            self._count_parsed      = 0
             self._stats_window_start = time.monotonic()
 
     # ------------------------------------------------------------------
@@ -184,38 +170,37 @@ class IngestorEngine:
             try:
                 await self._sync_adapters()
             except Exception:
-                log.exception("Error syncing adapters from PostGIS")
+                log.exception("Error syncing adapters from SQLite")
             await asyncio.sleep(settings.config_poll_interval)
 
     async def _sync_adapters(self):
-        async with self._pg.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT id::text, name, protocol, host::text, port, parser_hint
-                FROM gaia.datasources WHERE is_active = TRUE
-                """
-            )
+        async with aiosqlite.connect(settings.sqlite_path) as db:
+            db.row_factory = aiosqlite.Row
+            await db.execute("PRAGMA journal_mode = WAL")
+            async with db.execute(
+                "SELECT id, name, protocol, host, port, parser_hint "
+                "FROM datasources WHERE is_active = 1"
+            ) as cur:
+                rows = [dict(r) for r in await cur.fetchall()]
 
-        active_ids = {r["id"] for r in rows}
+        active_ids  = {r["id"] for r in rows}
         current_ids = set(self._adapters.keys())
 
-        # Stop deactivated
+        # Stop deactivated adapters
         for source_id in current_ids - active_ids:
             log.info("Stopping adapter for %s", source_id)
             self._adapters[source_id].cancel()
             del self._adapters[source_id]
 
-        # Start new
+        # Start new adapters
         for row in rows:
             source_id = row["id"]
             if source_id not in self._adapters:
-                # PostgreSQL INET type returns e.g. "0.0.0.0/32" or "192.168.4.10/32"
-                # Strip the CIDR prefix so the UDP filter gets a plain IP string
-                raw_host = str(row["host"]) if row["host"] else "0.0.0.0"
-                host_str = raw_host.split("/")[0]
+                # SQLite stores plain IP strings (no PostgreSQL CIDR prefix)
+                host_str = str(row["host"]) if row["host"] else "0.0.0.0"
                 log.info(
-                    "Starting UDP adapter — name=%s  host=%s  port=%d  (raw_host=%s)",
-                    row["name"], host_str, row["port"], raw_host,
+                    "Starting UDP adapter — name=%s  host=%s  port=%d",
+                    row["name"], host_str, row["port"],
                 )
                 task = asyncio.create_task(
                     self._run_adapter(dict(row)),
@@ -228,9 +213,7 @@ class IngestorEngine:
 
     async def _run_adapter(self, source_cfg: dict):
         source_id = source_cfg["id"]
-        # Strip CIDR prefix if present (PostgreSQL INET returns "x.x.x.x/32")
-        raw_host = str(source_cfg.get("host") or "0.0.0.0")
-        host_str = raw_host.split("/")[0]
+        host_str  = str(source_cfg.get("host") or "0.0.0.0")
         try:
             adapter = UdpAdapter(
                 source_id=source_id,
@@ -244,17 +227,15 @@ class IngestorEngine:
             log.debug("Adapter %s cancelled", source_id)
         except Exception as exc:
             log.exception("Adapter %s crashed: %s", source_id, exc)
-            # Mark as error in PostGIS
             try:
-                async with self._pg.acquire() as conn:
-                    await conn.execute(
-                        """
-                        UPDATE gaia.datasources
-                        SET runtime_status='error', last_error=$1
-                        WHERE id=$2::uuid
-                        """,
-                        str(exc)[:500], source_id,
+                async with aiosqlite.connect(settings.sqlite_path) as db:
+                    await db.execute("PRAGMA journal_mode = WAL")
+                    await db.execute(
+                        "UPDATE datasources SET runtime_status = 'error', last_error = ? "
+                        "WHERE id = ?",
+                        (str(exc)[:500], source_id),
                     )
+                    await db.commit()
             except Exception:
                 pass
         finally:
@@ -284,16 +265,16 @@ class IngestorEngine:
         log.info("Consumer loop stopped")
 
     async def _process(self, msg: dict[str, Any]):
-        raw = msg["raw"]
-        source_id = msg["source_id"]
+        raw         = msg["raw"]
+        source_id   = msg["source_id"]
         source_name = msg.get("source_name", source_id)
         received_at = msg["received_at"]
 
         self._count_received += 1
         self._source_msg_count[source_id] += 1
-        self._source_last_seen[source_id] = received_at
+        self._source_last_seen[source_id]  = received_at
 
-        parsed = self._pipeline.parse(raw)
+        parsed        = self._pipeline.parse(raw)
         sentence_type = parsed.get("sentence_type", "UNKNOWN") if parsed else "UNKNOWN"
 
         await self._writer.write_raw(

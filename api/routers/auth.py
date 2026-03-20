@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from db import get_pool
+from db import get_conn
 from session import create_session, destroy_session, get_session
 
 router = APIRouter()
@@ -26,24 +26,19 @@ async def login_submit(
     username: str = Form(...),
     password: str = Form(...),
 ):
-    pool = get_pool()
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            """
-            SELECT id::text, username, display_name, password_hash, role
-            FROM gaia.users
-            WHERE username = $1 AND is_active = TRUE
-            """,
-            username,
-        )
+    async with get_conn() as conn:
+        async with conn.execute(
+            "SELECT id, username, display_name, password_hash, role "
+            "FROM users WHERE username = ? AND is_active = 1",
+            (username,),
+        ) as cur:
+            row = await cur.fetchone()
 
     error = None
     if not row:
         error = "Invalid username or password"
     else:
-        valid = bcrypt.checkpw(
-            password.encode(), row["password_hash"].encode()
-        )
+        valid = bcrypt.checkpw(password.encode(), row["password_hash"].encode())
         if not valid:
             error = "Invalid username or password"
 
@@ -54,10 +49,10 @@ async def login_submit(
 
     response = RedirectResponse("/", status_code=302)
     create_session(response, {
-        "user_id": row["id"],
-        "username": row["username"],
+        "user_id":      row["id"],
+        "username":     row["username"],
         "display_name": row["display_name"],
-        "role": row["role"],
+        "role":         row["role"],
     })
     return response
 

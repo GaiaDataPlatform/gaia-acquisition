@@ -4,14 +4,14 @@ import asyncio
 import getpass
 import os
 import sys
-import asyncpg
+import uuid
+
+import aiosqlite
 import bcrypt
 
 
 async def main():
-    dsn = os.environ.get("POSTGRES_DSN", "").replace("postgresql+asyncpg://", "postgresql://")
-    if not dsn:
-        print("ERROR: POSTGRES_DSN not set.", file=sys.stderr); sys.exit(1)
+    db_path = os.environ.get("SQLITE_PATH", "/data/gaia.db")
 
     print("=== Gaia Acquisition — Create Admin User ===\n")
     username     = input("Username: ").strip()
@@ -22,25 +22,38 @@ async def main():
         password = getpass.getpass("Password: ")
         confirm  = getpass.getpass("Confirm password: ")
         if password != confirm:
-            print("Passwords do not match."); continue
+            print("Passwords do not match.")
+            continue
         if len(password) < 8:
-            print("Minimum 8 characters."); continue
+            print("Minimum 8 characters.")
+            continue
         break
 
     pw_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
-    try:
-        conn = await asyncpg.connect(dsn=dsn)
-        await conn.execute(
-            """INSERT INTO gaia.users (username, display_name, email, role, password_hash)
-               VALUES ($1, $2, $3, 'admin', $4)
-               ON CONFLICT (username) DO UPDATE
-                 SET display_name=$2, email=$3, role='admin', password_hash=$4, is_active=TRUE""",
-            username, display_name, email, pw_hash)
-        await conn.close()
-    except Exception as e:
-        print(f"\nERROR: {e}", file=sys.stderr); sys.exit(1)
+    user_id = str(uuid.uuid4())
 
-    print(f"\nAdmin '{username}' created. Login: http://<VM-IP>:8080/login")
+    try:
+        async with aiosqlite.connect(db_path) as conn:
+            await conn.execute("PRAGMA journal_mode = WAL")
+            await conn.execute(
+                """
+                INSERT INTO users (id, username, display_name, email, role, password_hash)
+                VALUES (?, ?, ?, ?, 'admin', ?)
+                ON CONFLICT(username) DO UPDATE
+                  SET display_name=excluded.display_name,
+                      email=excluded.email,
+                      role='admin',
+                      password_hash=excluded.password_hash,
+                      is_active=1
+                """,
+                (user_id, username, display_name, email, pw_hash),
+            )
+            await conn.commit()
+    except Exception as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    print(f"\nAdmin '{username}' created/updated. Login: http://<VM-IP>:8080/login")
 
 
 if __name__ == "__main__":
