@@ -1,16 +1,16 @@
 """
 Router: Live Settings  (/live-settings)
 
-Pagina di configurazione globale dei campi mostrati nella live bar.
-I settings sono salvati in gaia.live_display_fields (PostgreSQL) e sono
-condivisi da tutti gli utenti (configurazione di sistema, non per-utente).
+Global configuration for fields shown in the navigation live bar.
+Settings are stored in live_display_fields (SQLite) and are shared
+by all users (system-wide configuration, not per-user).
 
-Accessibile a operatore+. Solo admin e capo_missione possono modificare.
+Accessible to operator+. Only admin and chief_scientist can modify.
 
-Endpoint:
-  GET  /live-settings              — pagina di configurazione
-  POST /live-settings/save         — salva la selezione corrente
-  GET  /live-settings/api/fields   — JSON: configurazione attuale (usato dalla live bar)
+Endpoints:
+  GET  /live-settings              — configuration page
+  POST /live-settings/save         — save current selection
+  GET  /live-settings/api/fields   — JSON: current config (used by the live bar)
 """
 from __future__ import annotations
 
@@ -21,8 +21,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from i18n import get_lang, make_t
-from auth import require_operatore, require_capo_missione
-from db import get_pool
+from auth import require_operator, require_chief_scientist
+from db import get_conn
 from routers.dataexport import _get_field_catalog
 
 log = logging.getLogger("api.live_settings")
@@ -33,38 +33,33 @@ MAX_FIELDS = 8
 
 
 # ---------------------------------------------------------------------------
-# Helpers DB
+# DB helpers
 # ---------------------------------------------------------------------------
 
 async def _get_live_fields() -> list[dict]:
-    """Restituisce i campi configurati, ordinati per position."""
-    pool = get_pool()
-    async with pool.acquire() as db:
-        rows = await db.fetch(
+    """Returns configured fields ordered by position."""
+    async with get_conn() as conn:
+        async with conn.execute(
             "SELECT id, position, channel, label "
-            "FROM gaia.live_display_fields ORDER BY position, id"
-        )
-    return [dict(r) for r in rows]
+            "FROM live_display_fields ORDER BY position, id"
+        ) as cur:
+            return [dict(r) for r in await cur.fetchall()]
 
 
 async def _save_live_fields(channels: list[str]) -> None:
     """
-    Sostituisce l'intera configurazione con la nuova lista di channel.
-    Genera automaticamente la label dal nome del campo (ultimo segmento,
-    prima lettera maiuscola).
+    Replaces the entire configuration with the new channel list.
+    Auto-generates the label from the last segment of the channel name.
     """
-    pool = get_pool()
-    async with pool.acquire() as db:
-        async with db.transaction():
-            await db.execute("DELETE FROM gaia.live_display_fields")
-            for i, ch in enumerate(channels[:MAX_FIELDS]):
-                label = ch.split(".")[-1].capitalize()
-                await db.execute(
-                    """INSERT INTO gaia.live_display_fields
-                       (position, channel, label)
-                       VALUES ($1, $2, $3)""",
-                    i, ch, label,
-                )
+    async with get_conn() as conn:
+        await conn.execute("DELETE FROM live_display_fields")
+        for i, ch in enumerate(channels[:MAX_FIELDS]):
+            label = ch.split(".")[-1].capitalize()
+            await conn.execute(
+                "INSERT INTO live_display_fields (position, channel, label) VALUES (?, ?, ?)",
+                (i, ch, label),
+            )
+        await conn.commit()
 
 
 # ---------------------------------------------------------------------------
@@ -72,18 +67,17 @@ async def _save_live_fields(channels: list[str]) -> None:
 # ---------------------------------------------------------------------------
 
 @router.get("", response_class=HTMLResponse)
-async def live_settings_page(request: Request, user=Depends(require_operatore),
+async def live_settings_page(request: Request, user=Depends(require_operator),
                              saved: str = ""):
-    catalog       = await _get_field_catalog(request)
-    current_fields = await _get_live_fields()
+    catalog          = await _get_field_catalog(request)
+    current_fields   = await _get_live_fields()
     current_channels = [f["channel"] for f in current_fields]
 
-    # Raggruppa il catalogo: source → sentence → [item]
     grouped: dict[str, dict[str, list[dict]]] = {}
     for item in catalog:
         grouped.setdefault(item["source_id"], {}).setdefault(item["sentence_type"], []).append(item)
 
-    can_edit = user.get("role") in ("admin", "capo_missione")
+    can_edit = user.get("role") in ("admin", "chief_scientist")
 
     _langlocal = get_lang(request)
     _tlocal    = make_t(_langlocal)
@@ -101,8 +95,8 @@ async def live_settings_page(request: Request, user=Depends(require_operatore),
 
 @router.post("/save")
 async def live_settings_save(
-    request: Request,
-    user=Depends(require_capo_missione),
+    request:  Request,
+    user=Depends(require_chief_scientist),
     channels: list[str] = Form(default=[]),
 ):
     await _save_live_fields(channels)
@@ -110,14 +104,11 @@ async def live_settings_save(
 
 
 # ---------------------------------------------------------------------------
-# API JSON — usata dalla live bar in base.html
+# JSON API — consumed by the live bar in base.html
 # ---------------------------------------------------------------------------
 
 @router.get("/api/fields")
-async def api_live_fields(request: Request, user=Depends(require_operatore)):
-    """
-    Restituisce la lista dei campi configurati globalmente.
-    Usato da base.html per popolare la live bar senza localStorage.
-    """
+async def api_live_fields(request: Request, user=Depends(require_operator)):
+    """Returns the globally configured field list."""
     fields = await _get_live_fields()
     return JSONResponse(fields)

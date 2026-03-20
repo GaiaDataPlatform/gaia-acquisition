@@ -1,6 +1,6 @@
 """
 Router: Summary Export (/summary-export)
-Esporta dati aggregati dal bucket gaia_summary, selezionando una rule configurata.
+Exports aggregated data from gaia_summary, selecting a configured rule.
 """
 from __future__ import annotations
 
@@ -15,9 +15,9 @@ from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 
-from auth import require_operatore
+from auth import require_operator
 from config import settings
-from db import get_pool
+from db import get_conn
 from i18n import get_lang, make_t
 
 log = logging.getLogger("api.summary_export")
@@ -25,7 +25,7 @@ router = APIRouter(prefix="/summary-export", tags=["summary_export"])
 templates = Jinja2Templates(directory="templates")
 
 FORMATS = [
-    ("csv",  "CSV (separatore ;)"),
+    ("csv",  "CSV (separator ;)"),
     ("json", "JSON"),
 ]
 
@@ -41,7 +41,7 @@ def _influx_headers(request: Request) -> dict:
 def _normalize_ts(ts: str) -> str:
     ts = ts.strip()
     if not ts:
-        raise ValueError("Timestamp vuoto")
+        raise ValueError("Empty timestamp")
     for suffix in ("+00:00", "+0000", "-00:00"):
         if ts.endswith(suffix):
             ts = ts[:-len(suffix)]
@@ -89,16 +89,16 @@ def _parse_flux_csv(csv_text: str) -> list[dict]:
 
 
 async def _get_active_rules() -> list[dict]:
-    pool = get_pool()
-    async with pool.acquire() as db:
-        rows = await db.fetch(
-            """SELECT id, name, description, source_measurement, source_fields,
-                      agg_function, agg_window, dest_measurement
-               FROM gaia.summary_rules
-               WHERE is_active = TRUE
-               ORDER BY name"""
-        )
-    return [dict(r) for r in rows]
+    async with get_conn() as conn:
+        async with conn.execute(
+            "SELECT id, name, description, source_measurement, source_fields, "
+            "agg_function, agg_window, dest_measurement "
+            "FROM summary_rules WHERE is_active = 1 ORDER BY name"
+        ) as cur:
+            rows = [dict(r) for r in await cur.fetchall()]
+    for r in rows:
+        r["source_fields"] = json.loads(r["source_fields"]) if r["source_fields"] else []
+    return rows
 
 
 # ── Routes ──────────────────────────────────────────────────────────────────
@@ -106,14 +106,12 @@ async def _get_active_rules() -> list[dict]:
 @router.get("", response_class=HTMLResponse)
 async def summary_export_index(
     request: Request,
-    user=Depends(require_operatore),
+    user=Depends(require_operator),
     error: str = Query(default=""),
 ):
-    lang = get_lang(request)
-    t    = make_t(lang)
+    lang  = get_lang(request)
+    t     = make_t(lang)
     rules = await _get_active_rules()
-    _langlocal = get_lang(request)
-    _tlocal    = make_t(_langlocal)
     return templates.TemplateResponse("summary_export/index.html", {
         "request": request, "user": user,
         "rules": rules, "formats": FORMATS,
@@ -123,29 +121,28 @@ async def summary_export_index(
 
 @router.post("/download")
 async def summary_export_download(
-    request: Request,
-    user=Depends(require_operatore),
-    rule_id: int  = Form(...),
-    start:   str  = Form(...),
-    end:     str  = Form(...),
-    fmt:     str  = Form("csv"),
+    request:  Request,
+    user=Depends(require_operator),
+    rule_id: int = Form(...),
+    start:   str = Form(...),
+    end:     str = Form(...),
+    fmt:     str = Form("csv"),
 ):
     lang = get_lang(request)
     t    = make_t(lang)
 
-    # Carica la rule
-    pool = get_pool()
-    async with pool.acquire() as db:
-        row = await db.fetchrow(
-            "SELECT * FROM gaia.summary_rules WHERE id=$1 AND is_active=TRUE",
-            rule_id,
-        )
+    async with get_conn() as conn:
+        async with conn.execute(
+            "SELECT * FROM summary_rules WHERE id = ? AND is_active = 1", (rule_id,)
+        ) as cur:
+            row = await cur.fetchone()
+
     if not row:
         return RedirectResponse(
             f"/summary-export?error={t('summary.no_rule_sel')}", status_code=303
         )
-
     rule = dict(row)
+    rule["source_fields"] = json.loads(rule["source_fields"]) if rule["source_fields"] else []
 
     try:
         start_n = _normalize_ts(start)
@@ -154,13 +151,6 @@ async def summary_export_download(
         return RedirectResponse(f"/summary-export?error={exc}", status_code=303)
 
     dest = rule["dest_measurement"]
-    flux = f"""
-from(bucket: "{settings.influxdb_bucket_raw.replace('gaia_raw', 'gaia_summary')}")
-  |> range(start: {start_n}, stop: {end_n})
-  |> filter(fn: (r) => r["_measurement"] == "{dest}")
-  |> pivot(rowKey:["_time"], columnKey:["_field"], valueColumn:"_value")
-"""
-    # gaia_summary è un bucket separato — usa il nome corretto
     flux = f"""
 from(bucket: "gaia_summary")
   |> range(start: {start_n}, stop: {end_n})
@@ -180,9 +170,7 @@ from(bucket: "gaia_summary")
                 continue
             entry = all_rows.setdefault(ts, {})
             for k, v in r.items():
-                if k and not k.startswith("_") and k not in (
-                    "result", "table", ""
-                ):
+                if k and not k.startswith("_") and k not in ("result", "table", ""):
                     if k not in fields_seen:
                         fields_seen.append(k)
                     if v.strip():

@@ -1,6 +1,8 @@
 """
 Admin router — user management.
 """
+import uuid
+
 import bcrypt
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -8,28 +10,30 @@ from fastapi.templating import Jinja2Templates
 
 from i18n import get_lang, make_t
 from auth import require_admin
-from db import get_pool
+from db import get_conn
 
 router = APIRouter(prefix="/admin")
 templates = Jinja2Templates(directory="templates")
 
+VALID_ROLES = ("admin", "chief_scientist", "operator")
+
+
+def _ctx(request: Request, **kw) -> dict:
+    lang = get_lang(request)
+    return {"request": request, "t": make_t(lang), "lang": lang, **kw}
+
 
 @router.get("/users", response_class=HTMLResponse)
 async def users_list(request: Request, user=Depends(require_admin)):
-    pool = get_pool()
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            """
-            SELECT id::text, username, display_name, email, role,
-                   is_active, created_at
-            FROM gaia.users ORDER BY username
-            """
-        )
-    _langlocal = get_lang(request)
-    _tlocal    = make_t(_langlocal)
+    async with get_conn() as conn:
+        async with conn.execute(
+            "SELECT id, username, display_name, email, role, is_active, created_at "
+            "FROM users ORDER BY username"
+        ) as cur:
+            rows = [dict(r) for r in await cur.fetchall()]
     return templates.TemplateResponse(
         "admin/users.html",
-        {"request": request, "t": _tlocal, "lang": _langlocal, "user": user, "users": [dict(r) for r in rows]},
+        _ctx(request, user=user, users=rows, valid_roles=VALID_ROLES),
     )
 
 
@@ -37,7 +41,7 @@ async def users_list(request: Request, user=Depends(require_admin)):
 async def user_new(request: Request, user=Depends(require_admin)):
     return templates.TemplateResponse(
         "admin/user_form.html",
-        {"request": request, "t": _tlocal, "lang": _langlocal, "user": user, "target": None, "error": None},
+        _ctx(request, user=user, target=None, error=None, valid_roles=VALID_ROLES),
     )
 
 
@@ -45,64 +49,59 @@ async def user_new(request: Request, user=Depends(require_admin)):
 async def user_create(
     request: Request,
     user=Depends(require_admin),
-    username: str = Form(...),
+    username:     str = Form(...),
     display_name: str = Form(...),
-    email: str = Form(""),
-    role: str = Form("operatore"),
-    password: str = Form(...),
+    email:        str = Form(""),
+    role:         str = Form("operator"),
+    password:     str = Form(...),
 ):
+    if role not in VALID_ROLES:
+        role = "operator"
     pw_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
-    pool = get_pool()
+    new_id  = str(uuid.uuid4())
     try:
-        async with pool.acquire() as conn:
+        async with get_conn() as conn:
             await conn.execute(
-                """
-                INSERT INTO gaia.users
-                    (username, display_name, email, role, password_hash)
-                VALUES ($1, $2, NULLIF($3,''), $4::gaia.user_role, $5)
-                """,
-                username, display_name, email, role, pw_hash,
+                "INSERT INTO users (id, username, display_name, email, role, password_hash) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (new_id, username, display_name, email or None, role, pw_hash),
             )
+            await conn.commit()
     except Exception as exc:
-        _langlocal = get_lang(request)
-        _tlocal    = make_t(_langlocal)
         return templates.TemplateResponse(
             "admin/user_form.html",
-            {"request": request, "t": _tlocal, "lang": _langlocal, "user": user,
-             "target": None, "error": str(exc)},
+            _ctx(request, user=user, target=None, error=str(exc), valid_roles=VALID_ROLES),
             status_code=400,
         )
     return RedirectResponse("/admin/users", status_code=302)
 
 
 @router.post("/users/{target_id}/toggle")
-async def user_toggle(
-    request: Request, target_id: str, user=Depends(require_admin)
-):
-    """Toggle user is_active. Cannot deactivate yourself."""
+async def user_toggle(request: Request, target_id: str, user=Depends(require_admin)):
+    """Toggle is_active. Admin cannot deactivate themselves."""
     if target_id == user["user_id"]:
         return RedirectResponse("/admin/users", status_code=302)
-    pool = get_pool()
-    async with pool.acquire() as conn:
+    async with get_conn() as conn:
         await conn.execute(
-            "UPDATE gaia.users SET is_active = NOT is_active WHERE id=$1::uuid",
-            target_id,
+            "UPDATE users SET is_active = 1 - is_active WHERE id = ?",
+            (target_id,),
         )
+        await conn.commit()
     return RedirectResponse("/admin/users", status_code=302)
 
 
 @router.post("/users/{target_id}/reset-password")
 async def user_reset_password(
     request: Request,
-    target_id: str,
+    target_id:    str,
     user=Depends(require_admin),
     new_password: str = Form(...),
 ):
     pw_hash = bcrypt.hashpw(new_password.encode(), bcrypt.gensalt()).decode()
-    pool = get_pool()
-    async with pool.acquire() as conn:
+    async with get_conn() as conn:
         await conn.execute(
-            "UPDATE gaia.users SET password_hash=$1 WHERE id=$2::uuid",
-            pw_hash, target_id,
+            "UPDATE users SET password_hash = ? WHERE id = ?",
+            (pw_hash, target_id),
         )
+        await conn.commit()
     return RedirectResponse("/admin/users", status_code=302)

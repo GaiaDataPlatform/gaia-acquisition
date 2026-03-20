@@ -16,12 +16,12 @@ class Settings:
     influxdb_bucket_live: str
     influxdb_bucket_raw: str
 
-    # PostgreSQL (for datasource config polling)
-    postgres_dsn: str
+    # SQLite (shared volume with the API container)
+    sqlite_path: str
 
     # Operational
     log_level: str
-    # How often (seconds) to reload datasource config from PostGIS
+    # How often (seconds) to reload datasource config from SQLite
     config_poll_interval: int
     # Size of the internal async message queue (raw NMEA strings)
     queue_size: int
@@ -36,7 +36,7 @@ def load() -> Settings:
         influxdb_org=os.environ["INFLUXDB_ORG"],
         influxdb_bucket_live=os.environ.get("INFLUXDB_BUCKET_LIVE", "gaia_live"),
         influxdb_bucket_raw=os.environ.get("INFLUXDB_BUCKET_RAW", "gaia_raw"),
-        postgres_dsn=os.environ["POSTGRES_DSN"],
+        sqlite_path=os.environ.get("SQLITE_PATH", "/data/gaia.db"),
         log_level=os.environ.get("LOG_LEVEL", "INFO").upper(),
         config_poll_interval=int(os.environ.get("CONFIG_POLL_INTERVAL", "30")),
         queue_size=int(os.environ.get("QUEUE_SIZE", "10000")),
